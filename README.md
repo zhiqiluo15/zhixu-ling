@@ -106,7 +106,7 @@ npm run package -- --stage <发布目录> --out <setup.exe>   # NSIS 打包（�
 
 架构与模块地图见 [docs/MAP.md](docs/MAP.md)，设计取舍见 [docs/DECISIONS.md](docs/DECISIONS.md)，启停/升级/备份/排错见 [docs/OPERATIONS.md](docs/OPERATIONS.md)，已知限制与推迟项见 [docs/已知限制.md](docs/已知限制.md)，自定义/DIY 与升级支持边界见 [docs/CUSTOMIZATION.md](docs/CUSTOMIZATION.md)。
 
-仓库里的 `zhixu/` 是智序自有层源码，`vendor/` 是与之对应的预构建运行时（基线提交 `271487bb`；源码取自 `2f8b49b2`，两者运行时源码一致，仅差一个测试文件）。改了 `zhixu/` 需要自己用 pnpm 构建并替换 `vendor/` 里的运行时，详见 [docs/OPERATIONS.md](docs/OPERATIONS.md)。
+仓库里的 `zhixu/` 是智序自有层源码，`vendor/` 是与之对应的预构建运行时（基线提交 `271487bb`；源码取自 `2f8b49b2`，两者运行时源码一致，仅差一个测试文件）。改了 `zhixu/` 需要自己用 pnpm 构建并替换 `vendor/` 里的运行时，详见 [docs/OPERATIONS.md](docs/OPERATIONS.md)。智序 built on DeepSeek Harness 0.3.0-rc.3（MIT，冻结快照 `181d6850`）；自有层、对底座的 20 条补丁、许可与商标边界见 [NOTICE.md](NOTICE.md)。
 
 仓库根的 [updates.json](updates.json) 是应用检查更新时读的清单。`src/update-check.ts` 用 `redirect: 'error'` 不跟随重定向，所以默认配置指向默认分支的 raw 直链而不是 Release 下载地址；定版时同步更新它的 `version` 与 `releasePage`。
 
@@ -120,4 +120,4 @@ npm run package -- --stage <发布目录> --out <setup.exe>   # NSIS 打包（�
 
 ## 许可
 
-[MIT](LICENSE)
+[MIT](LICENSE)。构成、归属、第三方与商标声明见 [NOTICE.md](NOTICE.md)。
