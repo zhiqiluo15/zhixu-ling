@@ -1,0 +1,18 @@
+{
+  "name": "@zhixu/everything",
+  "description": "智序按需能力：经本机 Everything（es.exe）按文件名/路径/扩展名/日期跨盘快速定位文件，只返回路径元数据，不读取内容",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.ts",
+  "dependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-subprocess": "workspace:*",
+    "@deepseek-ai/dsh-tools": "workspace:*",
+    "@deepseek-ai/dsh-working-directory": "workspace:*"
+  },
+  "files": [
+    "src"
+  ]
+}

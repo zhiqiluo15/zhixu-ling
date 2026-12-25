@@ -1,0 +1,8 @@
+{
+  "package": "data-uri-to-buffer@4.0.1",
+  "sourceRepository": "https://github.com/TooTallNate/proxy-agents",
+  "sourcePath": "packages/data-uri-to-buffer/LICENSE",
+  "note": "standalone repo archived; code moved to proxy-agents monorepo",
+  "fetchedFrom": "GitHub via gh api",
+  "fetchedAt": "2026-12-23T08:19:17Z"
+}

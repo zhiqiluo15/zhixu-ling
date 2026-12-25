@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- 智序之灵 icon source (warm palette). Geometry matches icons/icon.ico. -->
+  <defs>
+    <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="512" y2="512">
+      <stop offset="0" stop-color="#E9A45F"/>
+      <stop offset="0.5" stop-color="#B8551E"/>
+      <stop offset="1" stop-color="#6A3014"/>
+    </linearGradient>
+    <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="256" cy="372" r="260">
+      <stop offset="0" stop-color="#FFB060" stop-opacity="0.345"/>
+      <stop offset="1" stop-color="#FFB060" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="corner" gradientUnits="userSpaceOnUse" cx="110" cy="80" r="240">
+      <stop offset="0" stop-color="#FFE2BE" stop-opacity="0.157"/>
+      <stop offset="1" stop-color="#FFE2BE" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="warm" gradientUnits="userSpaceOnUse" cx="256" cy="360" r="132">
+      <stop offset="0" stop-color="#FFCE78" stop-opacity="0.275"/>
+      <stop offset="1" stop-color="#FFCE78" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sheen" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="180">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.07"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="vignette" gradientUnits="userSpaceOnUse" x1="0" y1="300" x2="0" y2="512">
+      <stop offset="0" stop-color="#281408" stop-opacity="0"/>
+      <stop offset="1" stop-color="#281408" stop-opacity="0.227"/>
+    </linearGradient>
+    <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="0" y1="76" x2="0" y2="260">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#F6DFC4"/>
+    </linearGradient>
+    <linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="196" y1="284" x2="316" y2="436">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.5" stop-color="#FFE9B8"/>
+      <stop offset="1" stop-color="#FFC56B"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#03050F" flood-opacity="0.5"/>
+    </filter>
+    <clipPath id="tile">
+      <rect width="512" height="512" rx="114"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#tile)">
+    <rect width="512" height="512" fill="url(#bg)"/>
+    <rect width="512" height="512" fill="url(#glow)"/>
+    <rect width="512" height="512" fill="url(#corner)"/>
+    <rect width="512" height="512" fill="url(#warm)"/>
+    <rect width="512" height="180" fill="url(#sheen)"/>
+    <rect y="300" width="512" height="212" fill="url(#vignette)"/>
+  </g>
+  <rect x="2.5" y="2.5" width="507" height="507" rx="111.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.118" stroke-width="3"/>
+
+  <g filter="url(#shadow)">
+    <!-- 彐: three ordered bars joined on the right -->
+    <g fill="url(#ink)">
+      <rect x="152" y="76" width="208" height="44" rx="22"/>
+      <rect x="152" y="146" width="208" height="44" rx="22"/>
+      <rect x="152" y="216" width="208" height="44" rx="22"/>
+      <rect x="316" y="76" width="44" height="184" rx="22"/>
+    </g>
+    <!-- 火: four-point spark -->
+    <path fill="url(#gold)" d="M256 284 C256 330 296 360 336 360 C296 360 256 390 256 436 C256 390 216 360 176 360 C216 360 256 330 256 284 Z"/>
+    <path fill="#FFFFFF" fill-opacity="0.51" transform="translate(256 360) scale(0.42) translate(-256 -360)" d="M256 284 C256 330 296 360 336 360 C296 360 256 390 256 436 C256 390 216 360 176 360 C216 360 256 330 256 284 Z"/>
+  </g>
+</svg>

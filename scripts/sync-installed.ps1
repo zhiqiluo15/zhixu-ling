@@ -1,0 +1,173 @@
+﻿# 开发期增量同步：把仓库当前运行文件同步到已安装的目录，免去完整打包。
+# 不改版本号、不复制 dsh-tools/runtime/node/node_modules、不生成 zip/校验文件。
+# 用法：powershell -NoProfile -ExecutionPolicy Bypass -File scripts\sync-installed.ps1 [-NoBuild] [-Restart] [-InstallDir <dir>]
+param(
+    [string]$InstallDir = '',
+    [switch]$NoBuild,
+    [switch]$Restart
+)
+
+$ErrorActionPreference = 'Stop'
+if (-not $InstallDir) {
+    $InstallDir = if ($env:ZHIXU_LING_INSTALL_DIR) { $env:ZHIXU_LING_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\zhixu-ling' }
+}
+$repo = Split-Path -Parent $PSScriptRoot
+if (-not (Test-Path -LiteralPath (Join-Path $repo 'src\main.ts'))) {
+    throw "未找到仓库根（$repo）；请在 zhixu-ling 仓库内运行本脚本。"
+}
+$InstallDir = [System.IO.Path]::GetFullPath($InstallDir)
+if (-not (Test-Path -LiteralPath (Join-Path $InstallDir 'zhixu-ling.exe'))) {
+    throw "未找到已安装的智序之灵（$InstallDir）；请先用发布包的 install.ps1 安装一次。"
+}
+function Get-InstalledProcesses {
+    # 注意：安装目录下的 runtime\node\node.exe 可能被其它进程借用运行（例如浏览器扩展宿主，
+    # 命令行形如 browser-bridge/host/bridge-host.mjs，父进程是浏览器）；它不属于智序之灵应用进程，
+    # 也不占用待同步的 web/src 文件，不能纳入关闭/强杀范围——否则同步会被“宿主存活 + 浏览器自动重拉”卡住。
+    Get-CimInstance Win32_Process | Where-Object {
+        $isAppExe = $_.Name -eq 'zhixu-ling.exe' -and $_.ExecutablePath -and
+            $_.ExecutablePath.StartsWith($InstallDir, [StringComparison]::OrdinalIgnoreCase)
+        $isAppNode = $_.Name -eq 'node.exe' -and $_.CommandLine -and
+            $_.CommandLine.IndexOf($InstallDir, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
+            $_.CommandLine -notmatch 'browser-bridge[\\/]+host[\\/]+bridge-host'
+        $isAppExe -or $isAppNode
+    }
+}
+
+$running = @(Get-InstalledProcesses)
+if ($running.Count -gt 0 -and -not $Restart) {
+    throw "请先关闭正在运行的智序之灵（$InstallDir）再同步；或加 -Restart 自动关闭并在同步后重新启动。"
+}
+$wasRunning = $running.Count -gt 0
+if ($wasRunning) {
+    Write-Host '[sync] 安装版正在运行，先关闭...'
+    foreach ($proc in (Get-Process -Name 'zhixu-ling' -ErrorAction SilentlyContinue)) {
+        if ($proc.Path -and $proc.Path.StartsWith($InstallDir, [StringComparison]::OrdinalIgnoreCase)) {
+            $null = $proc.CloseMainWindow()
+        }
+    }
+    $deadline = (Get-Date).AddSeconds(8)
+    while ((Get-Date) -lt $deadline -and @(Get-InstalledProcesses).Count -gt 0) {
+        Start-Sleep -Milliseconds 500
+    }
+    $left = @(Get-InstalledProcesses)
+    if ($left.Count -gt 0) {
+        foreach ($proc in $left) { Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Seconds 2
+    }
+    if (@(Get-InstalledProcesses).Count -gt 0) {
+        throw '无法关闭正在运行的智序之灵，请手动关闭后重试。'
+    }
+}
+
+if (-not $NoBuild) {
+    $cargo = Get-Command cargo -ErrorAction SilentlyContinue
+    if (-not $cargo) {
+        throw '未找到 cargo，无法构建桌面壳；请安装 Rust 工具链，或用 -NoBuild 仅同步源码/前端。'
+    }
+    Push-Location $repo
+    try {
+        & cargo build --release --manifest-path (Join-Path $repo 'desktop\src-tauri\Cargo.toml')
+        if ($LASTEXITCODE -ne 0) { throw "cargo build 失败（退出码 $LASTEXITCODE）" }
+    } finally {
+        Pop-Location
+    }
+    $builtExe = Join-Path $repo 'desktop\src-tauri\target\release\zhixu-ling.exe'
+    if (-not (Test-Path -LiteralPath $builtExe)) { throw "未找到构建产物：$builtExe" }
+    Copy-Item -LiteralPath $builtExe -Destination (Join-Path $InstallDir 'zhixu-ling.exe') -Force
+}
+
+. (Join-Path $PSScriptRoot 'lib\sha256.ps1')
+
+# pricing.json 属官方核心文件（已纳入 install-manifest）：若用户手工改过（当前哈希与清单记录不一致），先备份再覆盖，避免静默丢失。
+$pricingSrc = Join-Path $repo 'pricing.json'
+$pricingDst = Join-Path $InstallDir 'pricing.json'
+if ((Test-Path -LiteralPath $pricingSrc) -and (Test-Path -LiteralPath $pricingDst)) {
+    $dstHash = Get-Sha256Hex $pricingDst
+    $srcHash = Get-Sha256Hex $pricingSrc
+    if ($dstHash -ne $srcHash) {
+        $expected = $null
+        $manifestPath = Join-Path $InstallDir 'install-manifest.json'
+        if (Test-Path -LiteralPath $manifestPath) {
+            try {
+                $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+                if ($manifest.files -and $manifest.files.PSObject.Properties['pricing.json']) {
+                    $expected = [string]$manifest.files.PSObject.Properties['pricing.json'].Value.sha256
+                }
+            } catch {
+                $expected = $null
+            }
+        }
+        $userModified = (-not $expected) -or ($dstHash -ne $expected.ToUpperInvariant())
+        if ($userModified) {
+            # 测试可用 17 位时间戳环境变量固定备份名，以覆盖同毫秒重名的 -1 分支。
+            $stampOverride = $env:ZHIXU_LING_SYNC_BACKUP_STAMP
+            $stamp = if ($stampOverride -and $stampOverride -match '^\d{17}$') { $stampOverride } else { Get-Date -Format 'yyyyMMddHHmmssfff' }
+            $backup = Join-Path $InstallDir "pricing.json.bak-$stamp"
+            $counter = 1
+            while (Test-Path -LiteralPath $backup) {
+                $backup = Join-Path $InstallDir "pricing.json.bak-$stamp-$counter"
+                $counter++
+            }
+            Copy-Item -LiteralPath $pricingDst -Destination $backup -Force
+            Write-Host "[sync] 检测到本地修改过的 pricing.json，已备份到 $backup 后按官方版本覆盖；自定义价格表请放到用户目录并在 config.json 用 pricingPath 指向"
+        }
+    }
+}
+
+foreach ($rel in @('README.md', 'CHANGELOG.md', 'package.json', 'package-lock.json', 'config.example.json', 'pricing.json')) {
+    $src = Join-Path $repo $rel
+    if (Test-Path -LiteralPath $src) {
+        Copy-Item -LiteralPath $src -Destination (Join-Path $InstallDir $rel) -Force
+    }
+}
+foreach ($dir in @('src', 'web', 'docs', 'scripts')) {
+    $src = Join-Path $repo $dir
+    $dst = Join-Path $InstallDir $dir
+    if (-not (Test-Path -LiteralPath $dst)) { New-Item -ItemType Directory -Force $dst | Out-Null }
+    & robocopy $src $dst /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:1 | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "复制 $dir 失败（robocopy 退出码 $LASTEXITCODE）" }
+}
+
+$manifestScript = Join-Path $repo 'scripts\install-manifest.mjs'
+if (Test-Path -LiteralPath $manifestScript) {
+    & node $manifestScript build $InstallDir
+    if ($LASTEXITCODE -ne 0) { throw "生成安装清单失败（退出码 $LASTEXITCODE）" }
+}
+
+$version = (Get-Content -LiteralPath (Join-Path $InstallDir 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
+Write-Host "[sync] 已同步仓库运行文件到 $InstallDir（版本 $version）"
+Write-Host '[sync] 未改动 dsh-tools / runtime / node_modules / 版本号 / zip；已重建 install-manifest.json'
+
+if ($wasRunning) {
+    # 用临时计划任务以交互用户启动，避免从自动化进程树拉起后被回收。
+    $exe = Join-Path $InstallDir 'zhixu-ling.exe'
+    $started = $false
+    $taskName = 'ZhixuLing-Sync-Relaunch-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+    try {
+        $action = New-ScheduledTaskAction -Execute $exe -WorkingDirectory $InstallDir
+        $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5)
+        $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+        Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Force | Out-Null
+        Start-ScheduledTask -TaskName $taskName
+        Start-Sleep -Seconds 3
+        Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+        $started = @(Get-InstalledProcesses).Count -gt 0
+    } catch {
+        $started = $false
+    }
+    if (-not $started) {
+        try {
+            Start-Process -FilePath $exe -WorkingDirectory $InstallDir
+            Start-Sleep -Seconds 2
+            $started = @(Get-InstalledProcesses).Count -gt 0
+        } catch {
+            $started = $false
+        }
+    }
+    if ($started) {
+        Write-Host '[sync] 已重新启动安装版智序之灵'
+    } else {
+        Write-Host '[sync] 未能自动重新启动，请双击桌面「智序之灵」'
+    }
+}
+exit 0

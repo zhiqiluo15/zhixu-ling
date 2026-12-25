@@ -1,0 +1,19 @@
+{
+  "name": "@zhixu/repo-survey",
+  "description": "智序按需能力：仓库结构与规模概览（git ls-files / 内置 ripgrep 文件清单，统计文件数、字节、LOC、测试文件数、扩展名/目录分布、清单文件与最近提交历史）",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.ts",
+  "dependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-subprocess": "workspace:*",
+    "@deepseek-ai/dsh-tools": "workspace:*",
+    "@deepseek-ai/dsh-util-ripgrep": "workspace:*",
+    "@deepseek-ai/dsh-working-directory": "workspace:*"
+  },
+  "files": [
+    "src"
+  ]
+}

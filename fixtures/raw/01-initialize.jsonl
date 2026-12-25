@@ -1,0 +1,5 @@
+{"t":1,"dir":"c2s","msg":{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientInfo":{"name":"zhixu-ling-fixture","version":"0.1.0"},"clientCapabilities":{}}}}
+{"t":2168,"dir":"s2c","msg":{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"deepseek-harness-acp","version":"0.0.1"},"agentCapabilities":{"mcpCapabilities":{"http":true},"promptCapabilities":{"image":false,"audio":false,"embeddedContext":false},"sessionCapabilities":{"close":{},"list":{},"resume":{}}},"authMethods":[]}}}
+{"t":2169,"dir":"c2s","msg":{"jsonrpc":"2.0","id":2,"method":"session/list","params":{"cwd":"c:\\zhixu-ling\\fixtures\\workspace"}}}
+{"t":2171,"dir":"s2c","msg":{"jsonrpc":"2.0","id":2,"result":{"sessions":[]}}}
+{"t":2215,"dir":"proc","event":"exit","code":0,"signal":null}

@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "智序浏览器桥",
+  "short_name": "Zhixu Bridge",
+  "version": "0.3.1",
+  "description": "智序（zhixu-harness）本机浏览器能力的 native messaging 桥：让智序在用户自己的页问/Tabbit/Chrome 标签中执行快照、点击、输入、上传、下载、对话框处理、抽取与截图。仅响应本机智序宿主经 com.zhixu.browser_bridge 发来的指令。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApXfuagx0lry/Rf09n4mo7zVotxhW5iBZX/OaUNT5bpQqool60AIwJsjcTVNURrBxhYBP4IRcQkFPptmP2JdEo1RGxSMUVWFnf6SrslxaQpOFVAddUIleAuhbp1tT+WlXKmVPY6EYyRW7fpC/0/agTsS+ewOlM7JCnitds6ZSj6+TOVa55U9u7PCBpubVbksSY8GSoNRQJw8/30GywPta3LWKKs1IouCRPfYDukPfgYj860kukm69EUdnxPpwA5nvsoSz5xCIfR+HzKdZFiSE11BSYe5awrj2EiRaTG85TIo9to3v91NJs2Q9fCOaIuUceI2MN9TP1lEpN8wFhFL+gwIDAQAB",
+  "minimum_chrome_version": "110",
+  "permissions": ["nativeMessaging", "scripting", "activeTab", "tabs", "alarms", "downloads"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "智序浏览器桥（由智序本机调用，无弹窗界面）"
+  }
+}

@@ -1,0 +1,70 @@
+﻿智序之灵 v1.0.0（Windows / 未签名；运行前请先核对发布页给出的 SHA-256）
+- 发布页：https://github.com/zhiqiluo15/zhixu-ling/releases/tag/v1.0.0
+- 源码仓库：https://github.com/zhiqiluo15/zhixu-ling （MIT）
+
+一、运行前提
+- Windows 10/11（64 位），已安装 Microsoft Edge WebView2 Runtime（Windows 11 通常自带）。
+- 完整安装包已自带 Node.js 24.22.3 与智序运行时（@zhixu/harness 0.1.0，位于安装目录 zhixu\），
+  不需要预装 Node 或智序，也不需要 git clone 或联网安装依赖。智灵只接智序，不再回退 DSH。
+- 安装/运行不需要管理员权限。未做代码签名，首次运行 SmartScreen 提示时选
+  「更多信息 → 仍要运行」；运行前请用 PowerShell 核对安装包 SHA-256：
+  Get-FileHash .\zhixu-ling-v1.0.0-setup.exe -Algorithm SHA256
+
+二、安装与升级（推荐）
+1. 运行智序之灵 setup.exe，按向导安装；默认目录为
+   %LOCALAPPDATA%\Programs\zhixu-ling，并创建桌面/开始菜单快捷方式。
+2. 升级时再次运行新版 setup.exe。安装器会先关闭目标目录中的智灵，
+   并把旧安装中被修改、新增或旧清单未记录的核心程序文件备份到：
+   %LOCALAPPDATA%\zhixu-ling\install-backups\<时间戳>\files\
+   然后替换为官方文件；旧的 dsh-tools\ 与旧 zhixu\ 会被清理；
+   配置、会话、凭据默认保留。
+3. 已有 config.json 的 dsh.bin 若为空、已失效、指向旧 DSH（dsh-tools / @deepseek-ai/dsh）
+   或就是内置相对路径，会自动迁移为 zhixu\node_modules\@zhixu\harness\bin\zhixu.mjs
+   并同步 dsh.version 为 0.1.0，其他配置保留；其他自定义路径保持原样。
+4. 静默安装：setup.exe /S /D=C:\path\to\zhixu-ling
+   （/D= 必须放在最后，路径不要加引号；不加 /D= 时可用 ZHIXU_LING_INSTALL_DIR 指定目录）。
+   /NOSHORTCUTS、/NOREGISTRY 用于隔离测试，普通用户不需要。
+
+三、目录包 / 便携运行
+- 目录包可双击「安装-智序之灵.cmd」，行为与上面的安装脚本一致。
+- 不安装时，直接双击目录中的 zhixu-ling.exe 便携运行；首次启动会在
+  %LOCALAPPDATA%\zhixu-ling 生成 config.json 与 data\。
+- 目录包必须完整包含 zhixu\ 运行时，否则智序入口缺失，无法创建会话。
+
+四、首次使用
+1. 在页面右上角「设置」里填入 DeepSeek API Key（未配置时启动会自动进入配置页），
+   或手动创建 %LOCALAPPDATA%\zhixu-ling\data\credentials.env，内容：
+   DEEPSEEK_API_KEY=你的Key
+2. 新建会话时填写一个绝对路径作为工作区。默认权限 workspace-write 只允许写工作区，
+   越界写/提权会弹审批；60 秒未响应按拒绝处理。
+3. 「设置 → 版本与更新」可手动检查新版本：默认配置模板的更新源指向本仓库
+   main 分支的 updates.json（raw.githubusercontent.com 直链，不跟随重定向）；
+   若 config.json 的 updates.url 为空或 updates.enabled 为 false 则不会发请求。
+   检查只提示版本，不会自动下载或安装。
+
+五、数据位置与卸载
+- 配置与数据默认在 %LOCALAPPDATA%\zhixu-ling（可用 ZHIXU_LING_ROOT 覆盖）：
+  config.json、data\sessions、data\dsh-home、data\usage、data\credentials.env、
+  data\webview2、install-backups 等。
+- 从「设置 → 应用」或安装目录的「Uninstall 智序之灵.exe」卸载，默认保留用户数据。
+  静默卸载：Uninstall 智序之灵.exe /S（保留数据）；
+  明确同时删除数据：Uninstall 智序之灵.exe /S /PURGEDATA。
+  交互卸载时选择“删除数据”才会清理；该操作不可恢复，请先备份。
+- 备份/迁移前先关闭应用，详见 docs\OPERATIONS.md 的「数据备份与迁移」。
+- 不要把含 API Key 或私密会话的 data\ 目录发给别人。
+
+六、自定义与排错
+- 内置身份由 data\host-prompt.json（智序宿主槽位合同）注入，不写入任何 AGENTS.md；
+  用户全局指令可写 data\dsh-home\AGENTS.md，自定义 overlay 可放 data\user.patch.yml
+  （存在时作为智序 --patch 传入）。
+- 位置与地图默认关闭，可在 config.json 设 location=true 开启。
+- 自判开关默认关闭（设置里的复选框 / config.json 的 selfJudge）；开启后才向系统提示追加内部判定提示，可用 data\self-judge.md 覆盖，效果不保证且不绕过云端审核。
+- 位置上下文提示词由 config.json 的 locationContext 控制（默认关闭，与位置页面 location 解耦）。
+- 未配置 API Key 时启动会自动进入「配置 API Key」页；之后在设置里点「更换 API Key」可打开同一页面更换或清除。
+- 自定义计费价格表请放用户数据目录并用 pricingPath 指向，不要直接改程序根 pricing.json。
+- 启动失败会弹原生提示框；日志在 data\desktop-shell.log 与 data\desktop-gateway.log。
+- 完整文档见 README.md 与 docs\（OPERATIONS.md / CUSTOMIZATION.md / 已知限制.md）。
+- 本包包含未修改的 Node.js 与智序运行时 0.1.0（@zhixu/harness 及其 npm 依赖）；
+  许可归集位于 zhixu\LICENSE（上游 MIT）、zhixu\LICENSE.zhixu、zhixu\THIRD_PARTY_NOTICES.md、
+  zhixu\LICENSE-ATTRIBUTION.json（395 条归因）与 zhixu\THIRD_PARTY_LICENSES\（11 份补充许可文本），
+  Node 许可在 runtime\node\LICENSE，其余包许可在 node_modules\ 对应包目录（详见 docs\第三方许可汇总.md）。

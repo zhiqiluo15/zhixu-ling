@@ -1,0 +1,8 @@
+{
+  "package": "proxy-agent-negotiate@1.1.0",
+  "sourceRepository": "https://github.com/TooTallNate/proxy-agents",
+  "sourcePath": "packages/negotiate",
+  "note": "Upstream publishes only dist + package.json (license field MIT, author Nathan Rajlich); neither the package tarball, the package directory nor the monorepo root contains a LICENSE file. This text is the canonical MIT license applied per the package SPDX declaration, with the copyright holder taken verbatim from package.json author and no invented year.",
+  "fetchedFrom": "npm tarball inspection + package metadata",
+  "fetchedAt": "2026-12-23"
+}

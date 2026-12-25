@@ -1,0 +1,16 @@
+{
+  "name": "@zhixu/browser",
+  "description": "智序浏览器能力包：经公开 CDP 协议驱动本机页问/Tabbit 或 Chromium（打开/导航/快照/点击/输入/抽取/截图），不依赖 Playwright",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.ts",
+  "dependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-tools": "workspace:*"
+  },
+  "files": [
+    "src"
+  ]
+}

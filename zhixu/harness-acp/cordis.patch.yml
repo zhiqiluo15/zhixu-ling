@@ -1,0 +1,290 @@
+# 智序（zhixu-harness）最小 ACP 底座（M1）。
+# 从 DSH 0.3.0-rc.3 冻结快照裁剪：不叠 dsh-base，整棵树显式列出 ACP 对话、核心读写/执行工具、
+# 沙箱/审批/权限、会话持久化与最小压缩所需的行。后续能力包（M2）在此基础上按需装配。
+
+- insert:
+    - id: acp-app-startup
+      name: '@deepseek-ai/dsh-acp-app'
+
+    - id: acp
+      name: '@deepseek-ai/dsh-acp'
+      inject: [acpAppStartup]
+      config:
+        provider: deepseek-official
+        # 必须是目录里的真实 id：initialize 用它解析能力并宣告 promptCapabilities.image，
+        # 旧别名 deepseek-v4-flash 不在 DEFAULT_MODELS 里，会落到 text-only 兜底导致图片提示词被拒。
+        model: deepseek-flash
+        zhixuExt: true
+
+    # 智序能力装配层（M2）：极简能力入口指针、模式预设、use_capability 入口、尾部状态事件与高风险审批。
+    # 完整能力包索引在静态文档 zhixu/capabilities/CAPABILITY-INDEX.md，由模型按需读取。
+    - id: zhixu-capabilities
+      name: '@zhixu/capabilities'
+      config:
+        mode: smart
+
+    # 智序失控保护（M4 第二轮后续）：放宽后的每轮步数/工具预算、连续重复调用拦截与墙钟上限。
+    # 调宽但全部 > 0：保留异常退出收尾与预算超限的最低保护（0 会关闭对应项）。
+    - id: zhixu-guard
+      name: '@zhixu/guard'
+      config:
+        maxStepsPerTurn: 80
+        maxToolCallsPerTurn: 120
+        maxRepeatedToolCalls: 8
+        maxTurnDurationMs: 1200000
+
+    # 智序提示词契约：宿主槽位校验 + 稳定身份前缀 + 易变应用状态尾部注入 + 清空上游操作指导。
+    - id: zhixu-prompt-contract
+      name: '@zhixu/prompt-contract'
+      config:
+        dropToolGuidance: true
+
+    - id: timer
+      name: '@deepseek-ai/cordis-plugin-timer'
+
+    - id: llm
+      name: '@deepseek-ai/dsh-llm'
+
+    - id: deepseek-llm-api-extensions
+      name: '@deepseek-ai/dsh-deepseek-llm-api-extensions'
+
+    - id: session-log-deepseek
+      name: '@deepseek-ai/dsh-session-log-deepseek'
+
+    - id: plugin-package-inventory-deepseek
+      name: '@deepseek-ai/dsh-plugin-package-inventory-deepseek'
+
+    - id: deepseek-auth
+      name: '@deepseek-ai/dsh-deepseek-auth'
+
+    - id: llm-deepseek
+      name: '@deepseek-ai/dsh-llm-deepseek-api-key'
+      config:
+        apiKeyEnv: DEEPSEEK_API_KEY
+        defaultContextWindow: !!js Number(process.env.DSH_CONTEXT_WINDOW ?? 1000000)
+        streamIdleTimeoutMs: 172800000
+
+    # 智心切换（五家）：MiniMax / GLM / Kimi / 腾讯 TokenHub；DeepSeek 由上面的直连适配器提供。
+    # 前三家用 pi-ai 内置目录路由（模型列表、协议、端点随包固化）；腾讯 TokenHub 为手声明路由
+    # （pi-ai 目录未收录），apiKeyEnv 统一指向 .env 中的 Key 命名。
+    - id: llm-pi-ai
+      name: '@deepseek-ai/dsh-llm-pi-ai'
+      config:
+        providers:
+          minimax-cn:
+            displayName: MiniMax
+            apiKeyEnv: MINIMAX_API_KEY
+            streamIdleTimeoutMs: 172800000
+          zai-coding-cn:
+            displayName: GLM
+            apiKeyEnv: GLM_API_KEY
+            # GLM Coding Plan 端点（/api/coding/paas/v4）不回报上下文缓存命中（实测 cached_tokens 恒为 0），
+            # 官方文档也写明缓存计费不含 Coding Plan 套餐；改走标准 API 端点后相同长前缀命中 ~99.8%。
+            baseURL: https://open.bigmodel.cn/api/paas/v4
+            streamIdleTimeoutMs: 172800000
+          moonshotai-cn:
+            displayName: Kimi
+            apiKeyEnv: KIMI_API_KEY
+            streamIdleTimeoutMs: 172800000
+          # 腾讯云大模型服务平台 TokenHub（广州站，OpenAI Chat Completions 兼容）：聚合平台自营 Hy 模型；
+          # hy4-flash / hy4 官方文档 1024k 上下文、64k 最大输出，实测均支持 image_url 图片输入与工具调用。
+          # 深度思考：thinking {type: enabled|disabled} + reasoning_effort（官方支持 high / no_think，默认 high）；
+          # pi-ai 的 deepseek thinkingFormat 形态与之一致（off → thinking disabled，high → thinking enabled + effort）。
+          tencent-tokenhub:
+            displayName: 腾讯
+            apiKeyEnv: TENCENT_API_KEY
+            api: openai-completions
+            baseURL: https://tokenhub.tencentmaas.com/v1
+            compat:
+              thinkingFormat: deepseek
+              supportsStore: false
+            streamIdleTimeoutMs: 172800000
+            models:
+              - id: hy4-flash
+                name: Hy4 flash
+                contextWindow: 1024000
+                maxTokens: 64000
+                input: [text, image]
+                reasoningEfforts:
+                  off:
+                  high: high
+              - id: hy4
+                name: Hy4
+                contextWindow: 1024000
+                maxTokens: 64000
+                input: [text, image]
+                reasoningEfforts:
+                  off:
+                  high: high
+
+    - id: llm-retry
+      name: '@deepseek-ai/dsh-llm-retry'
+
+    - id: session
+      name: '@deepseek-ai/dsh-session-store'
+
+    - id: session-persistence-jsonl
+      name: '@deepseek-ai/dsh-session-persistence-jsonl'
+      config:
+        root: !!js dshHomePath('sessions')
+
+    - id: session-data-persisted
+      name: '@deepseek-ai/dsh-session-data-persisted'
+
+    - id: session-checkpoint-policy
+      name: '@deepseek-ai/dsh-session-checkpoint-policy'
+
+    - id: session-projection
+      name: '@deepseek-ai/dsh-session-projection'
+
+    - id: session-title
+      name: '@deepseek-ai/dsh-session-title'
+      config:
+        fallbackMaxWords: 5
+        fallbackMaxBytes: 40
+        maxTitleBytes: 80
+
+    - id: attachment-local
+      name: '@deepseek-ai/dsh-attachment-local'
+
+    - id: working-directory
+      name: '@deepseek-ai/dsh-working-directory'
+
+    - id: working-directory-context
+      name: '@deepseek-ai/dsh-working-directory-context'
+
+    - id: token-meter
+      name: '@deepseek-ai/dsh-token-meter'
+
+    - id: compaction-basic
+      name: '@deepseek-ai/dsh-compaction-basic'
+
+    - id: tool-result-pruner
+      name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+      config:
+        thresholdChars: 8192
+        headChars: 4096
+        tailChars: 1024
+
+    - id: image-offload
+      name: '@deepseek-ai/dsh-compaction-image-offload'
+
+    - id: system-prompt
+      name: '@deepseek-ai/dsh-system-prompt'
+      config:
+        includeHarnessIdentity: false
+        personaPrefix: >-
+          You are a coding agent powered by the {{model}} model.
+
+    - id: tools
+      name: '@deepseek-ai/dsh-tools'
+
+    - id: tool-registry-native
+      name: '@deepseek-ai/dsh-tool-registry-native'
+
+    - id: mcp-resources
+      name: '@deepseek-ai/dsh-mcp-resources'
+
+    - id: agent
+      name: '@deepseek-ai/dsh-agent'
+
+    - id: agent-loop
+      name: '@deepseek-ai/dsh-agent-loop'
+
+    - id: agent-instructions
+      name: '@deepseek-ai/dsh-agent-instructions'
+      config:
+        maxBytes: 65536
+
+    - id: subprocess
+      name: '@deepseek-ai/dsh-subprocess-local'
+
+    - id: shell-env
+      name: '@deepseek-ai/dsh-shell-env'
+
+    - id: sandbox
+      name: '@deepseek-ai/dsh-sandbox-local'
+
+    - id: sandbox-policy
+      name: '@deepseek-ai/dsh-sandbox-policy'
+      config:
+        mode: !!js process.env.DSH_PERMISSION_MODE ?? 'workspace-write'
+        workspaceRoot: !!js process.cwd()
+
+    - id: bash-sandbox
+      name: '@deepseek-ai/dsh-bash-sandbox'
+      disabled: !!js process.platform === 'win32'
+      config:
+        timeoutMs: 60000
+
+    - id: pwsh-sandbox
+      name: '@deepseek-ai/dsh-pwsh-sandbox'
+      disabled: !!js process.platform !== 'win32'
+      config:
+        # 与 bash-sandbox 对称的 60s 前台预算：超时即转后台 job（可继续读/杀），
+        # 不再空等到 120s；需要更长前台等待可显式传 timeoutMs。
+        timeoutMs: 60000
+
+    - id: fs-sandbox
+      name: '@deepseek-ai/dsh-fs-sandbox'
+
+    - id: tool-fs
+      name: '@deepseek-ai/dsh-tool-fs'
+
+    - id: tool-fs-search
+      name: '@deepseek-ai/dsh-tool-fs-search'
+      config:
+        sampleOverCapGlobResults: false
+
+    - id: tool-bash
+      name: '@deepseek-ai/dsh-tool-bash'
+      disabled: !!js process.platform === 'win32'
+
+    - id: tool-pwsh
+      name: '@deepseek-ai/dsh-tool-pwsh'
+      disabled: !!js process.platform !== 'win32'
+
+    - id: approval
+      name: '@deepseek-ai/dsh-user-approval'
+      config:
+        policy: !!js "(process.env.DSH_PERMISSION_MODE ?? 'workspace-write') === 'danger-full-access' ? 'never' : 'ask'"
+
+    - id: permission
+      name: '@deepseek-ai/dsh-permission-presets'
+      config:
+        presets:
+          read-only:
+            sandbox: read-only
+            approval: ask
+          workspace-write:
+            sandbox: workspace-write
+            approval: ask
+          danger-full-access:
+            sandbox: danger-full-access
+            approval: never
+
+    - id: jobs
+      name: '@deepseek-ai/dsh-jobs-local'
+
+    - id: tool-jobs
+      name: '@deepseek-ai/dsh-tool-jobs'
+      config:
+        # job_output 等待期间连续 60s 无新输出即止损返回提示（不杀 job），
+        # 避免对卡住/超慢任务反复空等；输出有增长会重置预算。
+        stagnantWaitMs: 60000
+
+    - id: tool-todo
+      name: '@deepseek-ai/dsh-tool-todo'
+      config:
+        allowParallelInProgress: true
+
+    - id: spill-local
+      name: '@deepseek-ai/dsh-spill-local'
+
+    - id: spill-policy
+      name: '@deepseek-ai/dsh-spill-policy'
+      config:
+        maxInlineTokens: 12500
+
+    - id: timeout-policy
+      name: '@deepseek-ai/dsh-tool-call-timeout-policy'

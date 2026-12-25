@@ -1,0 +1,17 @@
+{
+  "name": "@zhixu/guard",
+  "description": "智序失控保护：每轮步数/工具调用预算、连续重复调用拦截、墙钟上限与优雅收尾",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.ts",
+  "dependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-agent": "workspace:*",
+    "@deepseek-ai/dsh-tools": "workspace:*"
+  },
+  "files": [
+    "src"
+  ]
+}

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 使用问答 / 排错讨论
+    url: https://github.com/zhiqiluo15/zhixu-ling/discussions/new?category=q-a
+    about: 安装配置、Key 与厂商、更新升级、使用方法类问题，优先在 Discussions 的 Q&A 提问。
+  - name: 展示用法 / 工作流
+    url: https://github.com/zhiqiluo15/zhixu-ling/discussions/new?category=show-and-tell
+    about: 分享你的配置、工作流、截图或使用故事。

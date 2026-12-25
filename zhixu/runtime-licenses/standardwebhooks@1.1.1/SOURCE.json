@@ -1,0 +1,8 @@
+{
+  "package": "standardwebhooks@1.1.1",
+  "sourceRepository": "https://github.com/standard-webhooks/standard-webhooks",
+  "sourcePath": "libraries/javascript/LICENSE",
+  "note": "JS library MIT; repo root spec is Apache-2.0",
+  "fetchedFrom": "GitHub via gh api",
+  "fetchedAt": "2026-12-23T08:19:18Z"
+}

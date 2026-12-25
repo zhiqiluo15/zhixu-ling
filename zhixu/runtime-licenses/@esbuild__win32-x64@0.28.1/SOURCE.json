@@ -1,0 +1,8 @@
+{
+  "package": "@esbuild/win32-x64@0.28.1",
+  "sourceRepository": "https://github.com/evanw/esbuild",
+  "sourcePath": "LICENSE (GitHub license endpoint, MIT)",
+  "note": "Package tarball omits LICENSE (monorepo subpackage); text fetched from upstream repository default branch via gh api.",
+  "fetchedFrom": "GitHub via gh api",
+  "fetchedAt": "2026-12-23"
+}

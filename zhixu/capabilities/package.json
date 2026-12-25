@@ -1,0 +1,34 @@
+{
+  "name": "@zhixu/capabilities",
+  "description": "智序能力装配层（M2）：能力包注册表、模式预设、能力入口指针与静态索引文档、use_capability 分发器、尾部能力状态事件、按风险调用时审批",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.ts",
+  "dependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-agent": "workspace:*",
+    "@deepseek-ai/dsh-llm": "workspace:*",
+    "@deepseek-ai/dsh-skill": "workspace:*",
+    "@deepseek-ai/dsh-skill-filesystem": "workspace:*",
+    "@deepseek-ai/dsh-subagent": "workspace:*",
+    "@deepseek-ai/dsh-subagent-spawn-in-process": "workspace:*",
+    "@deepseek-ai/dsh-system-prompt": "workspace:*",
+    "@deepseek-ai/dsh-tool-skill": "workspace:*",
+    "@deepseek-ai/dsh-tool-subagent": "workspace:*",
+    "@deepseek-ai/dsh-tool-web": "workspace:*",
+    "@deepseek-ai/dsh-tools": "workspace:*",
+    "@deepseek-ai/dsh-web": "workspace:*",
+    "@deepseek-ai/dsh-web-fetch-http": "workspace:*",
+    "@zhixu/browser": "workspace:*",
+    "@zhixu/everything": "workspace:*",
+    "@zhixu/local-model": "workspace:*",
+    "@zhixu/prompt-contract": "workspace:*",
+    "@zhixu/repo-survey": "workspace:*"
+  },
+  "files": [
+    "src",
+    "CAPABILITY-INDEX.md"
+  ]
+}

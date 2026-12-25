@@ -1,0 +1,5 @@
+{
+  "version": "1.0.0",
+  "releaseNotes": "首个公开基线版本。智灵（桌面壳 + 本地网关 + 单文件前端）、智序自有层源码 zhixu/ 与预构建 runtime（vendor/）同仓发布；位置与地图、自判开关、影子策略、智者作为实验特性一并公开，默认关闭或标注实验。",
+  "releasePage": "https://github.com/zhiqiluo15/zhixu-ling/releases/tag/v1.0.0"
+}

@@ -1,0 +1,18 @@
+node_modules/
+data/
+config.json
+.env
+credentials.env
+.runtime/
+release/
+dsh-tools/
+.snapshots/
+fixtures/dsh-home/sessions/
+fixtures/raw/*.stderr.log
+desktop/src-tauri/target/
+/.cargo/
+
+# 智序浏览器桥接的安装期生成文件（由 zhixu/browser-bridge/install.ps1 生成）
+zhixu/browser-bridge/host/run-host.cmd
+zhixu/browser-bridge/host/bridge-host.local.json
+zhixu/browser-bridge/com.zhixu.browser_bridge.json

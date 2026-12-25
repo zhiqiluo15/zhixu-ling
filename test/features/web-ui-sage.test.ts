@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { startGateway } from '../helpers.ts'
+import { byId, loadFeatureAssets, openPage, waitFor } from './web-helpers.ts'
+
+/** Ollama 原生 /api/chat 非流式响应：聊天是纯文本 content；整理是 JSON 字符串 content。 */
+function chatResponse(content: string): Response {
+  return new Response(
+    JSON.stringify({
+      message: { role: 'assistant', content },
+      done: true,
+      done_reason: 'stop',
+    }),
+    { status: 200, headers: { 'content-type': 'application/json' } },
+  )
+}
+
+test('web UI 智者 tab: pure chat -> compile button produces final prompt card -> edit/copy -> send to 智心 switches back', async () => {
+  let chatCalls = 0
+  let compileCalls = 0
+  const sageFetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
+    if (body.format !== undefined) {
+      compileCalls++
+      return chatResponse(JSON.stringify({ final_prompt: '目标：写一份周报\n受众：老板\n约束：三段' }))
+    }
+    chatCalls++
+    return chatResponse(chatCalls === 1 ? '先确认两点：这份周报给谁看？' : '好的。')
+  }) as typeof fetch
+
+  const env = await startGateway(
+    { sageModel: 'sage-test:1b' },
+    {
+      fetchBalances: async () => ({ balances: [], fetchedAt: 1 }),
+      listLocalModels: async () => ['sage-test:1b', 'qwen3.5:4b'],
+      sageFetch,
+    },
+  )
+  let page: Awaited<ReturnType<typeof openPage>> | null = null
+  try {
+    page = await openPage(env)
+    const { window, html } = page
+    assert.ok(html.includes('src="/assets/features/sage.js"'), 'sage script is injected')
+    assert.ok(html.includes('href="/assets/features/sage.css"'), 'sage stylesheet is injected')
+    await loadFeatureAssets(window, env.gateway.port, html)
+    await waitFor(() => byId(window, 'conn-dot').classList.contains('online'), 'gateway websocket connected')
+
+    const tab = byId<HTMLButtonElement>(window, 'tab-sage')
+    await waitFor(() => tab.hidden === false, 'sage tab becomes visible after hello')
+    assert.equal(tab.textContent, '智者')
+    assert.equal(byId(window, 'pane-sage').hidden, true)
+
+    tab.click()
+    await waitFor(() => byId(window, 'pane-sage').hidden === false, 'sage pane visible')
+    await waitFor(() => (byId(window, 'sage-hint').textContent || '').includes('sage-test:1b'), 'status shows local model')
+    const toggle = byId<HTMLInputElement>(window, 'sage-toggle')
+    assert.equal(toggle.checked, false, 'switch starts off')
+    assert.equal(toggle.disabled, false)
+
+    // 打开工作区（发送给智心时新会话继承它）。
+    byId<HTMLInputElement>(window, 'workspace-input').value = env.workspace
+
+    // 打开开关：智者开场，提示聊清楚后点「整理成最终提示词」。
+    toggle.click()
+    await waitFor(() => (byId(window, 'sage-messages').textContent || '').includes('我是智者'), 'opening message rendered')
+    assert.ok((byId(window, 'sage-messages').textContent || '').includes('整理成最终提示词'))
+    assert.equal(byId(window, 'sage-messages').hidden, false)
+
+    const compileBtn = byId<HTMLButtonElement>(window, 'sage-compile-btn')
+    assert.equal(compileBtn.textContent, '整理成最终提示词')
+    assert.equal(compileBtn.disabled, true, 'compile disabled before any user message')
+
+    // 第一轮：纯聊天追问，不出卡片。
+    byId<HTMLTextAreaElement>(window, 'sage-input').value = '帮我写周报'
+    byId<HTMLButtonElement>(window, 'sage-send').click()
+    await waitFor(() => (byId(window, 'sage-messages').textContent || '').includes('先确认两点'), 'first assistant reply rendered')
+    await waitFor(() => byId<HTMLButtonElement>(window, 'sage-send').disabled === false, 'send enabled after reply')
+    assert.equal(byId(window, 'sage-final').hidden, true, 'chat alone never shows the final card')
+    assert.equal(compileBtn.disabled, false, 'compile enabled once there is a user message')
+    assert.equal(chatCalls, 1)
+
+    // 只有一条用户消息时点整理：直接原话，不调模型。
+    compileBtn.click()
+    await waitFor(() => byId(window, 'sage-final').hidden === false, 'final prompt card visible after compile')
+    const finalText = byId<HTMLTextAreaElement>(window, 'sage-final-text')
+    assert.equal(finalText.value, '帮我写周报')
+    assert.equal(compileCalls, 0, 'single-message compile does not call the model')
+    await waitFor(() => compileBtn.disabled === false, 'compile enabled again after single-message compile')
+
+    // 第二轮聊天：旧卡片隐藏，聊天不更新卡片。
+    byId<HTMLTextAreaElement>(window, 'sage-input').value = '给老板看'
+    byId<HTMLButtonElement>(window, 'sage-send').click()
+    await waitFor(() => (byId(window, 'sage-messages').textContent || '').includes('好的。'), 'second assistant reply rendered')
+    await waitFor(() => byId<HTMLButtonElement>(window, 'sage-send').disabled === false, 'send enabled after second reply')
+    assert.equal(byId(window, 'sage-final').hidden, true, 'stale final card hidden after a new user message')
+    assert.equal(chatCalls, 2)
+
+    // 多轮对话后点整理：调模型整理并重新出卡。
+    compileBtn.click()
+    await waitFor(() => byId(window, 'sage-final').hidden === false, 'final prompt card visible after multi-turn compile')
+    await waitFor(() => finalText.value.includes('目标：写一份周报'), 'compiled prompt rendered in card')
+    assert.ok(finalText.value.includes('受众：老板'))
+    assert.equal(compileCalls, 1)
+    assert.equal(chatCalls, 2)
+    await waitFor(() => compileBtn.disabled === false, 'compile enabled again after multi-turn compile')
+    assert.equal(compileBtn.textContent, '整理成最终提示词')
+
+    // 用户改一手最终提示词，确认后发送给智心。
+    finalText.value = finalText.value + '\n附加：语气简洁';
+
+    // 最终卡片还能直接复制（粘贴给其他人/工具），不必非发给智心。
+    let copied = ''
+    Object.defineProperty(window.navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text: string) => { copied = text } },
+    })
+    const copyBtn = byId<HTMLButtonElement>(window, 'sage-copy-btn')
+    assert.equal(copyBtn.textContent, '复制')
+    copyBtn.click()
+    await waitFor(() => copied === finalText.value.trim(), 'copy button writes the edited final prompt to clipboard')
+    await waitFor(() => (byId(window, 'toast').textContent || '').includes('已复制最终提示词'), 'copy final prompt toast shown')
+    await waitFor(() => copyBtn.textContent === '复制', 'copy button label resets')
+
+    byId<HTMLButtonElement>(window, 'sage-send-zhixin').click()
+
+    await waitFor(() => byId(window, 'tab-sessions').classList.contains('active'), 'sidebar switches back to sessions tab', 12000)
+    await waitFor(() => byId(window, 'pane-sessions').hidden === false, 'sessions pane visible', 12000)
+    await waitFor(() => byId(window, 'session-title').textContent !== '未选择会话', 'new session selected', 12000)
+    await waitFor(() => (byId(window, 'transcript').textContent || '').includes('附加：语气简洁'), 'edited final prompt sent to 智心', 15000)
+
+    // 开关复位、智者侧回空闲；sage 会话已存档并标记已投递。
+    assert.equal(toggle.checked, false, 'switch resets after delivery')
+    assert.equal(compileCalls, 1)
+    assert.equal(chatCalls, 2)
+
+    // 历史：切换回智者 tab 打开历史，能看到已发送的澄清记录。
+    tab.click()
+    await waitFor(() => byId(window, 'pane-sage').hidden === false, 'sage pane visible again')
+    byId<HTMLButtonElement>(window, 'sage-history-btn').click()
+    await waitFor(() => byId(window, 'sage-history').hidden === false, 'history list visible')
+    await waitFor(() => (byId(window, 'sage-history').textContent || '').includes('已发送给智心'), 'delivered history item listed', 8000)
+  } finally {
+    page?.close()
+    await env.cleanup()
+  }
+})

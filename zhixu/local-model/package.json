@@ -1,0 +1,16 @@
+{
+  "name": "@zhixu/local-model",
+  "description": "智序按需能力：把自包含文本子任务委派给本机 Ollama 小模型（local_model_list / local_model_complete，原生 HTTP，零第三方依赖）",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.ts",
+  "dependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-tools": "workspace:*"
+  },
+  "files": [
+    "src"
+  ]
+}

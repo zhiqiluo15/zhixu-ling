@@ -1,0 +1,393 @@
+{
+  "schemaVersion": 1,
+  "baseline": {
+    "tag": "dsh-v0.3.0-rc.3",
+    "commit": "181d6850adc0aee018af2e4d66def7f42f23e3be",
+    "summary": "DeepSeek Harness 0.3.0-rc.3 官方快照（MIT，保留根 LICENSE 与 THIRD_PARTY_NOTICES.md）"
+  },
+  "policy": {
+    "ownedPrefix": "zhixu/",
+    "rules": [
+      "智序创造性/增量改动只放 zhixu/（自有包、测试、脚本、eval），不日常 rebase 或跟随上游发版。",
+      "zhixu/ 之外的所有改动（含未提交/暂存/未跟踪文件）必须在本文件登记，diff 与清单键集合必须精确相等。",
+      "上游文件删除一律拒绝；不做物理删包裁剪或 zhixu-core 最小运行时抽取。",
+      "回补只针对四类事件触发：安全/沙箱/子进程缺陷、阻塞性 bug、Provider 协议或目录变化、A 类上游修复可退役/依赖关键升级；以 cherry-pick -x 完整提交优先，回补前打本地备份 tag。",
+      "文档/人类可读总表同步维护在 ZHIXU.md §2 与 zhixu/DECISIONS.md；本 JSON 是机器强制校验的唯一事实源。"
+    ]
+  },
+  "patches": {
+    "packages/acp/acp/package.json": {
+      "category": "B-zhixu-semantics",
+      "summary": "acp 包 devDependencies 增加 compaction / permission-presets / sandbox-policy",
+      "reason": "zhixu-ext.ts 消费这三包声明的 SessionEventMap 事件类型，类型检查需要依赖可见。",
+      "vitestSpecs": [
+        "packages/acp/acp/tests/zhixu-ext.spec.ts"
+      ],
+      "nodeTests": [
+        "zhixu/cli/test/assembly-e2e.test.mjs"
+      ],
+      "backport": "随 zhixu-ext 存续；若将来把 zhixu-ext 移入 zhixu/ 自有包可删除此三项依赖（须改冻结策略时才动）。"
+    },
+    "packages/acp/acp/src/content.ts": {
+      "category": "A-upstream-fix",
+      "summary": "CANONICAL_BASE64 由嵌套重复正则改为线性形状正则，修复大图 base64 校验栈溢出",
+      "reason": "原正则 `{4}` 嵌套在组重复里，base64 ≥约 4.9M 字符（约 3.5 MiB 图片）抛 RangeError: Maximum call stack size exceeded；canonical 仍由紧随其后的解码往返保证，语义等价且 O(n)。",
+      "vitestSpecs": [
+        "packages/acp/acp/tests/content.spec.ts"
+      ],
+      "nodeTests": [],
+      "backport": "上游修复相同正则后优先退役（直接采用上游实现并跑本测试）；上游选择性回补时对比是否已含等价改动。"
+    },
+    "packages/acp/acp/src/index.ts": {
+      "category": "B-zhixu-semantics",
+      "summary": "AcpConfig 增 zhixuExt 开关、initialize _meta.zhixu、session/event 转发桥与 resume 权限同步",
+      "reason": "M3 收权：智灵对智序 flavor 不再 tail zstd 日志或改写会话日志同步权限，改由显式 `_zhixu/session_event` 协议获取遥测/压缩/权限事件并在 resume 时通过会话自有 API 同步权限。",
+      "vitestSpecs": [
+        "packages/acp/acp/tests/zhixu-ext.spec.ts",
+        "packages/acp/acp/tests"
+      ],
+      "nodeTests": [
+        "zhixu/cli/test/assembly-e2e.test.mjs",
+        "zhixu/cli/test/cli.test.mjs"
+      ],
+      "backport": "智序核心协议扩展，长期保留；回补上游 acp/src/index.ts 时必须人工核对冲突点（initialize 返回值、session/event、session/resume 三处接线）并跑智灵双 flavor 冒烟。"
+    },
+    "packages/acp/acp/src/zhixu-ext.ts": {
+      "category": "B-zhixu-semantics",
+      "summary": "新增 ZhixuExtBridge 与 applyDeploymentPermission（_zhixu/session_event 显式扩展）",
+      "reason": "向智灵上报 usage（含步耗时/流式吞吐）、compaction/compaction_error、permission_state 与 guard_blocked（turn/end reason=blocked 不再静默当 end_turn），避免智灵“回答没有文字”误诊。",
+      "vitestSpecs": [
+        "packages/acp/acp/tests/zhixu-ext.spec.ts"
+      ],
+      "nodeTests": [
+        "zhixu/cli/test/assembly-e2e.test.mjs"
+      ],
+      "backport": "智序自有协议桥，长期保留（物理位置暂在 acp 包内，按冻结策略不为搬位置而重构）；上游 SessionEvent 结构变化时必须同步维护 switch 分支。"
+    },
+    "packages/acp/acp/tsconfig.json": {
+      "category": "B-zhixu-semantics",
+      "summary": "补 compaction / permission-presets / sandbox-policy 三个 tsconfig references",
+      "reason": "修复 acp typecheck 存量基线报错（23 处）：上游三包事件声明在独立编译单元，未列 references 时声明合并不在 acp 编译单元可见，zhixu-ext switch 被窄化成 never。",
+      "vitestSpecs": [
+        "packages/acp/acp/tests/zhixu-ext.spec.ts"
+      ],
+      "nodeTests": [],
+      "backport": "随 zhixu-ext 存续；根 `pnpm run typecheck` 必须通过。tsconfig references 补全本身也可独立上游化。"
+    },
+    "packages/compaction/compaction-basic/src/summarizer.ts": {
+      "category": "B-zhixu-semantics",
+      "summary": "压缩摘要 preamble 改为派生低信任表述",
+      "reason": "压缩摘要是模型写的有损内容，原 preamble 要求当既定事实照收；改为派生上下文、冲突以后续用户消息/工具实测为准（提示词契约安全底线）。",
+      "vitestSpecs": [
+        "packages/compaction/compaction-basic/tests/compaction-basic.spec.ts"
+      ],
+      "nodeTests": [
+        "zhixu/prompt-contract/test/prompt-contract.test.mjs"
+      ],
+      "backport": "智序信任契约的一部分，长期保留；上游改摘要 preamble 时重跑 prompt-contract 与 long-context-compaction 回归，并确认对应 system-prompt 快照期望差异。"
+    },
+    "packages/core/agent-loop/src/agent.ts": {
+      "category": "B-zhixu-semantics",
+      "summary": "assistant/message source 补 trust=derived-context / provenance=model/output",
+      "reason": "让模型输出消息自带信任与来源标签，配合 prompt-contract 的上下文信任分级与持久化审计（Model-visible ⟺ logged）。",
+      "vitestSpecs": [
+        "packages/core/agent-loop/tests/loop.spec.ts",
+        "packages/core/agent-loop/tests/contract-regressions.spec.ts"
+      ],
+      "nodeTests": [],
+      "backport": "B 类语义分叉；上游改 createAssistantMessage 调用点或 source 类型时保持该 source 标签；上游 writer.expected 快照因此含 trust/provenance 差异属预期。"
+    },
+    "packages/core/session/src/validation.ts": {
+      "category": "B-zhixu-semantics",
+      "summary": "消息 source 校验增加可选 trust/provenance 非空字符串断言（缺省兼容旧日志）",
+      "reason": "信任元数据一旦写入会话日志就属于持久化数据边界，必须校验形状防止脏值；同时保持旧会话日志（无这两字段）可读。",
+      "vitestSpecs": [
+        "packages/core/session/tests/json.spec.ts",
+        "packages/core/session/tests/repair.spec.ts"
+      ],
+      "nodeTests": [],
+      "backport": "随信任元数据长期保留；上游扩展 message source 校验时注意保留可选兼容分支。"
+    },
+    "packages/core/tools/src/batch.ts": {
+      "category": "B-zhixu-semantics",
+      "summary": "tool/result 消息 source 补 trust=tool-data / provenance=tool/result",
+      "reason": "工具输出属于数据而非指令，落盘即标 tool-data，防止后续 pre-step 把工具结果误升级为可信指令来源。",
+      "vitestSpecs": [
+        "packages/core/tools/tests/tools.spec.ts"
+      ],
+      "nodeTests": [],
+      "backport": "B 类语义分叉长期保留；上游批处理结算逻辑回补时检查 createToolResultMessage source 合并是否保留。"
+    },
+    "packages/fs/tool-fs-search/src/glob.ts": {
+      "category": "B-zhixu-semantics",
+      "summary": "glob 默认尊重 ignore、新增 includeIgnored、始终排除 VCS 目录与显式返回页脚",
+      "reason": "默认扫描忽略 node_modules 等树（防模型搜全仓卡死与目录联接循环）；页脚显式 returned/total/complete|truncated 让模型知道结果是否完整，超 cap 仍可 spill 恢复。",
+      "vitestSpecs": [
+        "packages/fs/tool-fs-search/tests"
+      ],
+      "nodeTests": [],
+      "backport": "智序信息获取层核心语义，长期携带；上游回补 tool-fs-search 时优先整体评估冲突，不与旧“包含 ignored”语义混用；共享快照期望文件（tool-schemas 及部分 system-prompt）含其 schema/文案差异。"
+    },
+    "packages/fs/tool-fs-search/src/grep.ts": {
+      "category": "B-zhixu-semantics",
+      "summary": "grep 默认尊重 ignore（跳过隐藏文件、保留 --hidden glob 对齐设计）、新增 includeIgnored 与完整/截断尾注",
+      "reason": "与 glob 同策略：默认避开 node_modules/.git 噪音，显式区分 partial failure 与 complete 结果，附保留诊断尾注与 spill 完整恢复路径。",
+      "vitestSpecs": [
+        "packages/fs/tool-fs-search/tests"
+      ],
+      "nodeTests": [],
+      "backport": "同 glob：长期携带，回补时整体评估冲突并跑 tool-fs-search 全部测试。"
+    },
+    "packages/jobs/tool-jobs/src/index.ts": {
+      "category": "B-zhixu-semantics",
+      "summary": "新增 stagnantWaitMs：job_output(wait:true) 连续无输出增长达到预算即提前返回止损提示",
+      "reason": "防模型对卡住/超慢后台任务反复 120s 空等直到 guard 墙钟拒绝 job_kill（11m14s 事故根因之一）；不杀 job，输出增长重置预算，提示后重置预算。",
+      "vitestSpecs": [
+        "packages/jobs/tool-jobs/tests/tool-jobs.spec.ts"
+      ],
+      "nodeTests": [],
+      "backport": "智序工具行为补丁，长期携带；上游改 job_output 等待切片逻辑时人工合并并跑 tool-jobs 测试。"
+    },
+    "packages/llm/llm/src/message.ts": {
+      "category": "B-zhixu-semantics",
+      "summary": "ModelMessageSource / ToolMessageSource 增可选 trust / provenance 字段",
+      "reason": "类型层支持把信任与来源标签随消息写入会话日志并随模型请求重建（满足 Model-visible ⟺ logged）。",
+      "vitestSpecs": [
+        "packages/core/tools/tests/tools.spec.ts",
+        "packages/core/agent-loop/tests/loop.spec.ts"
+      ],
+      "nodeTests": [],
+      "backport": "类型层可选字段，向后兼容；随 trust/provenance 契约长期携带。"
+    },
+    "packages/mcp/mcp-client/src/tools.ts": {
+      "category": "A-upstream-fix",
+      "summary": "MCP 图片 base64 CANONICAL_BASE64 同样改为线性形状正则，消除栈溢出",
+      "reason": "与 acp/src/content.ts 同一栈溢出根因在 MCP 图片工具结果上的复现点；语义等价线性正则 + 解码往返校验 canonical。",
+      "vitestSpecs": [
+        "packages/mcp/mcp-client/tests/mcp-client.spec.ts"
+      ],
+      "nodeTests": [],
+      "backport": "上游修复相同正则后优先退役；回补 mcp-client 时检查与上游最新 base64 处理是否重复或冲突。"
+    },
+    "packages/shell/tool-pwsh/src/index.ts": {
+      "category": "B-zhixu-semantics",
+      "summary": "pwsh 工具描述加入检索引导（优先 glob/grep、仓库用 git ls-files/rg --files 或 repo_survey，禁 Get-ChildItem -Recurse 扫大仓）",
+      "reason": "引导模型避免进入 node_modules 目录联接循环慢扫大仓（11m14s 事故直接诱因）；属工具描述内引导而非新增常驻系统提示段落。",
+      "vitestSpecs": [
+        "packages/shell/tool-pwsh/tests/tools.spec.ts"
+      ],
+      "nodeTests": [
+        "zhixu/cli/test/prompt-contract.test.mjs"
+      ],
+      "backport": "长期携带；上游改 tool-pwsh description 时同步核对预算与提示词契约（pwsh 文案变化会影响 tool-schemas 期望与 writer 记录）。"
+    },
+    "packages/subprocess/subprocess-local/src/index.ts": {
+      "category": "B-zhixu-semantics",
+      "summary": "LocalSubprocessRuntime 支持 onRangeAlive 回调并打 warn 日志，使僵留可见",
+      "reason": "Windows Job 因子进程常驻导致 runner 与 handle 长期不 finish 时，从静默僵留变为有 warn 可排查；不放宽 teardown 语义。",
+      "vitestSpecs": [
+        "packages/subprocess/subprocess-local/tests/spawn-runner.spec.ts",
+        "packages/subprocess/subprocess-local/tests/windows-job.spec.ts"
+      ],
+      "nodeTests": [],
+      "backport": "长期携带（范围限于可见性，不改 Job 安全边界）；后台 detach 按 DECISIONS 另行决策，不在此补丁塞后门。"
+    },
+    "packages/subprocess/subprocess-local/src/runner-protocol.ts": {
+      "category": "B-zhixu-semantics",
+      "summary": "runner 协议新增 WindowsRangeAliveNotice（target-exit 后 Job 仍有存活后代的单次通知）与类型守卫",
+      "reason": "父侧与子进程 runner 间需要结构化通知区分“正常完成”与“目标退出但 Job 未排空”，替代原先混入 malformed result 或静默挂起。",
+      "vitestSpecs": [
+        "packages/subprocess/subprocess-local/tests/spawn-runner.spec.ts"
+      ],
+      "nodeTests": [],
+      "backport": "随 range-alive 可见性补丁长期携带；上游改 runner-protocol 消息联合类型时同步守卫与测试。"
+    },
+    "packages/subprocess/subprocess-local/src/spawn-runner.ts": {
+      "category": "B-zhixu-semantics",
+      "summary": "Windows runner 目标退出后轮询 250ms，首次观察到目标退出但 Job 非空时发一次 range-alive；sendMessage 类型补 notice",
+      "reason": "原 10ms 轮询长期空转 CPU，且 range-alive 类型漏在 sendMessage 联合里曾阻断构建；补上类型与单次通知。",
+      "vitestSpecs": [
+        "packages/subprocess/subprocess-local/tests/spawn-runner.spec.ts",
+        "packages/subprocess/subprocess-local/tests/windows-job.spec.ts"
+      ],
+      "nodeTests": [],
+      "backport": "轮询与通知部分随 range-alive 长期携带；sendMessage 类型扩宽属可上游化修复；上游改 runner 主循环时合并跑全部 spawn-runner/windows-job 测试。"
+    },
+    "packages/subprocess/subprocess-local/src/windows-job.ts": {
+      "category": "B-zhixu-semantics",
+      "summary": "父侧 windows-job 先分流 isWindowsRangeAliveNotice，触发 onRangeAlive，不再误判 malformed result 而 kill runner",
+      "reason": "避免把 range-alive 通知当 malformed result 杀掉 runner（runner-protocol.ts 注释与 DECISIONS 已验证过该风险）。",
+      "vitestSpecs": [
+        "packages/subprocess/subprocess-local/tests/windows-job.spec.ts"
+      ],
+      "nodeTests": [],
+      "backport": "随 range-alive 协议长期携带；与 runner-protocol.ts、spawn-runner.ts 必须同进同退。"
+    },
+    "pnpm-lock.yaml": {
+      "category": "B-zhixu-semantics",
+      "summary": "workspace lockfile 登记 zhixu/runtime importer（@zhixu/runtime 依赖闭包）",
+      "reason": "zhixu/runtime/package.json 是智序自有包，pnpm 要求根 lockfile 包含该 workspace importer 才能执行 build-runtime.mjs 的 deploy；只新增 importer，不改上游任何包版本或解析结果。",
+      "vitestSpecs": [],
+      "nodeTests": [
+        "zhixu/cli/test/assembly-e2e.test.mjs"
+      ],
+      "backport": "随 zhixu/runtime 包长期存在；若上游调整 workspace 布局或 pnpm 版本导致 lockfile 冲突，先重跑 build-runtime.mjs 再按实际 diff 更新本登记。"
+    }
+  },
+  "supportFiles": {
+    ".gitignore": "忽略智序 browser-bridge 安装脚本生成的本机产物（run-host.cmd / NM manifest / bridge-host.local.json），无上游规则删除。",
+    "AGENTS.md": "根 AGENTS.md 顶部新增智序冻结策略与 check:zhixu 门禁指引（CLAUDE.md 为指向它的符号链接，未单独改动）。",
+    "ZHIXU.md": "智序设计基线与实现/验证记录文档（智序自有文档，历史位于仓库根 ZHIXU.md，被外部引用故不迁移路径）。",
+    "docs/config-catalog.md": "上游生成目录文档（tool-catalog / config-catalog 中英双语文档）随对应包配置项与工具 schema 变更同步刷新。",
+    "docs/config-catalog.zh.md": "上游生成目录文档（tool-catalog / config-catalog 中英双语文档）随对应包配置项与工具 schema 变更同步刷新。",
+    "docs/tool-catalog.i18n.yaml": "tool-fs-search / tool-pwsh 等工具描述与 README 变更同步的 i18n 记录，满足翻译配对与文档门禁。",
+    "docs/tool-catalog.md": "上游生成目录文档（tool-catalog / config-catalog 中英双语文档）随对应包配置项与工具 schema 变更同步刷新。",
+    "docs/tool-catalog.zh.md": "上游生成目录文档（tool-catalog / config-catalog 中英双语文档）随对应包配置项与工具 schema 变更同步刷新。",
+    "lefthook.yml": "lefthook pre-push 由单独 typecheck 升级为超集门禁 node zhixu/scripts/check-zhixu.mjs（避免重复跑两遍 typecheck）。",
+    "package.json": "根 package.json 仅新增 5 个智序脚本（test:zhixu / typecheck:zhixu / check:upstream-patches / check:zhixu 四个离线门禁脚本，以及只读联网探测 models:probe），版本号与依赖未改。",
+    "packages/acp/acp/tests/zhixu-ext.spec.ts": "对应上游补丁行为的 Vitest 测试更新或新增（保留原有用例并覆盖新行为）。",
+    "packages/compaction/compaction-basic/README.md": "对应上游包 README / 中文 README / i18n 元数据随行为同步，保持双语配对门禁通过。",
+    "packages/compaction/compaction-basic/README.zh.md": "对应上游包 README / 中文 README / i18n 元数据随行为同步，保持双语配对门禁通过。",
+    "packages/core/agent-loop/tests/contract-regressions.spec.ts": "对应上游补丁行为的 Vitest 测试更新或新增（保留原有用例并覆盖新行为）。",
+    "packages/core/agent-loop/tests/loop.spec.ts": "对应上游补丁行为的 Vitest 测试更新或新增（保留原有用例并覆盖新行为）。",
+    "packages/fs/tool-fs-search/README.i18n.yaml": "对应上游包 README / 中文 README / i18n 元数据随行为同步，保持双语配对门禁通过。",
+    "packages/fs/tool-fs-search/README.md": "对应上游包 README / 中文 README / i18n 元数据随行为同步，保持双语配对门禁通过。",
+    "packages/fs/tool-fs-search/README.zh.md": "对应上游包 README / 中文 README / i18n 元数据随行为同步，保持双语配对门禁通过。",
+    "packages/fs/tool-fs-search/tests/exec-host.spec.ts": "对应上游补丁行为的 Vitest 测试更新或新增（保留原有用例并覆盖新行为）。",
+    "packages/fs/tool-fs-search/tests/integration.spec.ts": "对应上游补丁行为的 Vitest 测试更新或新增（保留原有用例并覆盖新行为）。",
+    "packages/fs/tool-fs-search/tests/tools.spec.ts": "对应上游补丁行为的 Vitest 测试更新或新增（保留原有用例并覆盖新行为）。",
+    "packages/jobs/tool-jobs/README.i18n.yaml": "对应上游包 README / 中文 README / i18n 元数据随行为同步，保持双语配对门禁通过。",
+    "packages/jobs/tool-jobs/README.md": "对应上游包 README / 中文 README / i18n 元数据随行为同步，保持双语配对门禁通过。",
+    "packages/jobs/tool-jobs/README.zh.md": "对应上游包 README / 中文 README / i18n 元数据随行为同步，保持双语配对门禁通过。",
+    "packages/jobs/tool-jobs/tests/tool-jobs.spec.ts": "对应上游补丁行为的 Vitest 测试更新或新增（保留原有用例并覆盖新行为）。",
+    "packages/shell/tool-pwsh/README.i18n.yaml": "对应上游包 README / 中文 README / i18n 元数据随行为同步，保持双语配对门禁通过。",
+    "packages/shell/tool-pwsh/README.md": "对应上游包 README / 中文 README / i18n 元数据随行为同步，保持双语配对门禁通过。",
+    "packages/shell/tool-pwsh/README.zh.md": "对应上游包 README / 中文 README / i18n 元数据随行为同步，保持双语配对门禁通过。",
+    "packages/subprocess/subprocess-local/tests/spawn-runner.spec.ts": "对应上游补丁行为的 Vitest 测试更新或新增（保留原有用例并覆盖新行为）。",
+    "packages/subprocess/subprocess-local/tests/windows-job.spec.ts": "对应上游补丁行为的 Vitest 测试更新或新增（保留原有用例并覆盖新行为）。",
+    "pnpm-lock.yaml": "随 zhixu/* 工作区包及 acp 新增 devDependencies 联动更新；依赖冻结，升级需单独触发回补决策。",
+    "pnpm-workspace.yaml": "注册 zhixu/* workspace 包（M1 起），不删除任何上游 workspace glob。"
+  },
+  "snapshotExpected": {
+    "reason": "上游共享快照期望文件（tool-schemas.expected.json 与部分 system-prompt.expected.md）随 glob/grep/pwsh 描述变更做过定向刷新；不含 writer.expected.jsonl（trust/provenance 写入记录差异属预期）。上游规定 fixtures 面向 macOS/Linux 回放，禁止在 Windows 全量 DSH_SNAPSHOT=refresh（会把 pwsh 与未归一化的 Windows 路径写入共享 fixture），上游 test:snapshot 不作 Windows 本地门禁。",
+    "files": [
+      "snapshots/sdk/background-wait-steer/tool-schemas.expected.json",
+      "snapshots/sdk/command-attachments/tool-schemas.expected.json",
+      "snapshots/sdk/cua-run-code/tool-schemas.expected.json",
+      "snapshots/sdk/desktop-context/tool-schemas.expected.json",
+      "snapshots/sdk/desktop-ptc-context-scoped/system-prompt.expected.md",
+      "snapshots/sdk/desktop-ptc-context/system-prompt.expected.md",
+      "snapshots/sdk/manual-compact/tool-schemas.expected.json",
+      "snapshots/sdk/mcp-manager/tool-schemas.expected.json",
+      "snapshots/sdk/plan-review/tool-schemas.expected.json",
+      "snapshots/sdk/preset-session-resume/tool-schemas.expected.json",
+      "snapshots/sdk/subagent-activation-limit/tool-schemas.1.expected.json",
+      "snapshots/sdk/subagent-continuable-inheritance/tool-schemas.1.expected.json",
+      "snapshots/sdk/subagent-continuable/tool-schemas.1.expected.json",
+      "snapshots/sdk/subagent-dsh-sdk-diagnostic/tool-schemas.expected.json",
+      "snapshots/sdk/subagent-dsh-sdk-dynamic-route/tool-schemas.1.expected.json",
+      "snapshots/sdk/subagent-dsh-sdk-dynamic-route/tool-schemas.expected.json",
+      "snapshots/sdk/subagent-dsh-sdk-empty-route/tool-schemas.1.expected.json",
+      "snapshots/sdk/subagent-list-agents/tool-schemas.1.expected.json",
+      "snapshots/sdk/subagent-send-message/tool-schemas.1.expected.json",
+      "snapshots/sdk/team-default-enabled/tool-schemas.1.expected.json",
+      "snapshots/sdk/team-default-enabled/tool-schemas.expected.json",
+      "snapshots/sdk/tool-error-details-scoped/system-prompt.expected.md",
+      "snapshots/sdk/tool-error-details-scoped/tool-schemas.expected.json",
+      "snapshots/sdk/tool-error-details/system-prompt.expected.md",
+      "snapshots/sdk/tool-error-details/tool-schemas.expected.json",
+      "snapshots/session/advanced-toolchain-scoped/system-prompt.expected.md",
+      "snapshots/session/advanced-toolchain-scoped/tool-schemas.expected.json",
+      "snapshots/session/advanced-toolchain/system-prompt.expected.md",
+      "snapshots/session/advanced-toolchain/tool-schemas.expected.json",
+      "snapshots/session/agent-instructions/tool-schemas.expected.json",
+      "snapshots/session/apply-patch-update/tool-schemas.expected.json",
+      "snapshots/session/both-mode-turn-scoped/system-prompt.expected.md",
+      "snapshots/session/both-mode-turn/system-prompt.expected.md",
+      "snapshots/session/browser-use-chrome-devtools-mcp/tool-schemas.expected.json",
+      "snapshots/session/browser-use-playwright-mcp/tool-schemas.expected.json",
+      "snapshots/session/browser-use-stagehand-native/tool-schemas.expected.json",
+      "snapshots/session/compaction-recovery/tool-schemas.expected.json",
+      "snapshots/session/computer-use-cua-driver-mcp-ptc-scoped/system-prompt.expected.md",
+      "snapshots/session/computer-use-cua-driver-mcp-ptc/system-prompt.expected.md",
+      "snapshots/session/computer-use-cua-driver-mcp/tool-schemas.expected.json",
+      "snapshots/session/computer-use-cua-driver-native/tool-schemas.expected.json",
+      "snapshots/session/cordis-inspect-jsdoc/tool-schemas.expected.json",
+      "snapshots/session/cua-native/tool-schemas.expected.json",
+      "snapshots/session/cua-ptc-scoped/system-prompt.expected.md",
+      "snapshots/session/cua-ptc/system-prompt.expected.md",
+      "snapshots/session/cua-run-code-ptc-scoped/system-prompt.expected.md",
+      "snapshots/session/cua-run-code-ptc/system-prompt.expected.md",
+      "snapshots/session/cua-run-code-scoped/tool-schemas.expected.json",
+      "snapshots/session/cua-run-code/tool-schemas.expected.json",
+      "snapshots/session/dynamic-tool-updates/tool-schemas.expected.json",
+      "snapshots/session/fs-glob-sampling/tool-schemas.expected.json",
+      "snapshots/session/list-host/tool-schemas.expected.json",
+      "snapshots/session/lsp-definition/tool-schemas.expected.json",
+      "snapshots/session/mcp-oauth-error/tool-schemas.expected.json",
+      "snapshots/session/mcp-resources-ptc-scoped/system-prompt.expected.md",
+      "snapshots/session/mcp-resources-ptc/system-prompt.expected.md",
+      "snapshots/session/mcp-resources/tool-schemas.expected.json",
+      "snapshots/session/mcp-template-error/tool-schemas.expected.json",
+      "snapshots/session/mcp-tool-loading/tool-schemas.expected.json",
+      "snapshots/session/model-switch-overflow-recovery/tool-schemas.expected.json",
+      "snapshots/session/multimodal-spill-ends/tool-schemas.expected.json",
+      "snapshots/session/office-progressive-native/tool-schemas.expected.json",
+      "snapshots/session/office-progressive-ptc-scoped/system-prompt.expected.md",
+      "snapshots/session/office-progressive-ptc/system-prompt.expected.md",
+      "snapshots/session/office-skills/tool-schemas.expected.json",
+      "snapshots/session/persistent-pwsh-tool-turn/tool-schemas.expected.json",
+      "snapshots/session/pi-ai-image-limits/tool-schemas.expected.json",
+      "snapshots/session/plugin-manager-mcp/tool-schemas.expected.json",
+      "snapshots/session/plugin-manager/tool-schemas.expected.json",
+      "snapshots/session/product-subagent-both/tool-schemas.expected.json",
+      "snapshots/session/product-subagent-codex/tool-schemas.expected.json",
+      "snapshots/session/product-subagent-oar/tool-schemas.expected.json",
+      "snapshots/session/product-subagent-result-diagnostic/tool-schemas.expected.json",
+      "snapshots/session/ptc-persistent/system-prompt.expected.md",
+      "snapshots/session/ptc-policy-change/system-prompt.expected.md",
+      "snapshots/session/ptc-read-image-scoped/system-prompt.expected.md",
+      "snapshots/session/ptc-read-image/system-prompt.expected.md",
+      "snapshots/session/ptc-scoped-repl/system-prompt.expected.md",
+      "snapshots/session/ptc-script-retained/system-prompt.expected.md",
+      "snapshots/session/ptc-turn/system-prompt.expected.md",
+      "snapshots/session/ptc-worktree/system-prompt.expected.md",
+      "snapshots/session/pty-tools-sandbox-backend/tool-schemas.expected.json",
+      "snapshots/session/pwsh-tool-turn/tool-schemas.expected.json",
+      "snapshots/session/ralph-loop/tool-schemas.1.expected.json",
+      "snapshots/session/ralph-loop/tool-schemas.2.expected.json",
+      "snapshots/session/ralph-loop/tool-schemas.expected.json",
+      "snapshots/session/session-list-tools/tool-schemas.expected.json",
+      "snapshots/session/session-query-spill/tool-schemas.expected.json",
+      "snapshots/session/subagent-acp-diagnostic/tool-schemas.expected.json",
+      "snapshots/session/subagent-agent-preset/tool-schemas.1.expected.json",
+      "snapshots/session/subagent-agent-preset/tool-schemas.expected.json",
+      "snapshots/session/subagent-child-question-rejection/tool-schemas.expected.json",
+      "snapshots/session/subagent-structured-parent/tool-schemas.1.expected.json",
+      "snapshots/session/subagent-structured-parent/tool-schemas.expected.json",
+      "snapshots/session/team-targets/tool-schemas.expected.json",
+      "snapshots/session/terminal-panel-tools/tool-schemas.expected.json",
+      "snapshots/session/text-turn/tool-schemas.expected.json",
+      "snapshots/session/timeline-plan/tool-schemas.expected.json",
+      "snapshots/session/web-fetch/tool-schemas.expected.json",
+      "snapshots/session/workspace-dependencies/tool-schemas.expected.json",
+      "snapshots/session/worktree/tool-schemas.expected.json",
+      "snapshots/web/cordis-tool-round/tool-schemas.expected.json",
+      "snapshots/web/fresh-round-trip/tool-schemas.expected.json",
+      "snapshots/web/official-subagent-bundle/system-prompt.expected.md",
+      "snapshots/web/optional-string-editor/system-prompt.expected.md",
+      "snapshots/web/ptc-round-scoped/system-prompt.expected.md",
+      "snapshots/web/ptc-round/system-prompt.expected.md",
+      "snapshots/web/schedule-catalog/tool-schemas.expected.json",
+      "snapshots/web/session-send-message/tool-schemas.expected.json"
+    ]
+  },
+  "verifyBaselineExemptions": {
+    "verify-cordis-config": {
+      "reason": "上游在 Windows 上的存量失败：唯一报错文件 apps/cli/tests/profiles/acp/cordis.yml 相对基线 tag 零改动（apps/ 整体零改动），非智序引入。仅精确豁免该条目；任何新报错条目或无条目崩溃均使门禁失败。上游修复后应清空 allowLines。",
+      "allowLines": [
+        "apps\\cli\\tests\\profiles\\acp\\cordis.yml: root must be a Loader entry array"
+      ]
+    }
+  }
+}

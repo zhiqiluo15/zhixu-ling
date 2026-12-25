@@ -1,0 +1,18 @@
+{
+  "name": "@zhixu/prompt-contract",
+  "description": "智序提示词契约：键级所有权表、宿主槽位 schema/校验、信任级与预算，稳定/易变分流",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.ts",
+  "dependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-agent": "workspace:*",
+    "@deepseek-ai/dsh-llm": "workspace:*",
+    "@deepseek-ai/dsh-system-prompt": "workspace:*"
+  },
+  "files": [
+    "src"
+  ]
+}

@@ -1,0 +1,352 @@
+# 智序之灵 设计决策记录（DECISIONS）
+
+> 记录“为什么这么做、放弃了什么、代价是什么、证据在哪”。最后核对：2026-12-26（D29 起智灵只接智序；D35 系统提示词瘦身；D36 单仓全量公开与 v1.0.0 基线）。
+> 实现细节与导航见 [MAP.md](MAP.md)；运行维护见 [OPERATIONS.md](OPERATIONS.md)；限制汇总见 [已知限制.md](已知限制.md)；已被取代的决策全文见 [DECISIONS-ARCHIVE.md](DECISIONS-ARCHIVE.md)。
+
+格式：**背景 / 备选 / 决定 / 代价与边界 / 证据**。每条决策标题下第一行标明 **状态：生效 / 部分修订 / 已退役**（截至 2026-12-25）；已退役条目在主文件只留同编号短存根并链接归档文件，回答“现在怎么实现”时以现行条目、MAP 与源码为准。
+
+---
+
+## D1 自用桌面壳 + 本地网关，而非 CLI/插件/独立 TUI
+
+> **状态：生效**（截至 2026-12-25）
+
+- **背景**：需要把 DSH 包装成日常好用的桌面聊天客户端，并补审批、会话持久化、用量/余额、权限切换等外壳能力，同时不改 DSH 源码。
+- **备选**：只做终端封装；直接改 DSH；套现成聊天前端 + 后端插件。
+- **决定**：四层：Tauri 壳（窗口/生命周期/原生外观）+ Node 网关（协议/会话/持久化/安全）+ 无框架单文件前端 + 每会话一个上游 DSH ACP 子进程。
+- **代价**：跨进程/跨语言组件多，需维护壳与网关的启动/退出/重启契约；安装包与随包 Node 已具备，但尚未代码签名，公开更新源与自动升级仍待发布阶段处理。
+- **证据**：`desktop/src-tauri/src/main.rs`、`src/server.ts`、`web/index.html`、[已知限制.md](已知限制.md) #6。
+
+## D2 一进程一会话，cwd 取会话工作区，空闲回收
+
+> **状态：生效**（截至 2026-12-25）
+
+- **背景**：DSH 沙箱 `workspaceRoot` 取进程启动 cwd，而非 `session/new` 的 cwd；不同工作区/并发 turn 需要隔离。
+- **备选**：多会话共用一进程（受 cwd 限制且互相阻塞）；每次提问拉新进程（丢上下文且慢）。
+- **决定**：每个 shell 会话对应一个 `dsh --profile acp` 子进程，`cwd=workspace`；创建/prompt/config 后启动 `idleTimeoutMs` 定时器，空闲时 `session/close`+kill 并标 `parked`，下次提问 `session/resume` 续接；网关重启/断连后按残留 `upstreamSessionId` 自动恢复。
+- **代价**：多空闲会话会占多进程，靠 `idleTimeoutMs` 控制；回收与提问有竞态（已用 `record.recycling` promise 修复并加测试）；进程 spawn 即 `alive` 但 `initialize`/`resume` 未完，`ensureUpstream` 必须先等 `record.starting` 再判断 `alive`，否则并发请求会收到 DSH `unknown session`。
+- **证据**：`fixtures/raw/profile-acp.dump-config.yml` 与 [fixtures/README.md](../fixtures/README.md) §2；`src/session-manager.ts`（`ensureUpstream`/`startUpstream`/`recycle`/`doRecycle`）；`test/gateway.test.ts` 的 idle 回收与回收竞态用例。
+
+## D3 壳侧自落 transcript（`events.jsonl`），不依赖上游重放
+
+> **状态：部分修订**（主体生效；“上游日志（zstd）只用于 telemetry/权限同步”已由 D29 退役，见正文与 D29）
+
+- **背景**：DSH `session/resume` 只恢复持久上下文，不重放历史事件；UI 回放与冷启动摘要必须有稳定数据源。
+- **决定**：壳侧把归一化后的事件写入 `data/sessions/<id>/events.jsonl`（`meta.json` 记上游 id/配置），内存只保留最近 `maxEventsInMemory` 条，`session.load` 返回 `trimmed`。UI 回放、今日耗费回填、冷启动摘要都基于它。上游日志（zstd）当时只用于 telemetry/权限同步、不作为 UI 真相；2026-12-23 D29 起智灵已不再读取任何上游日志（用量/压缩/护栏经 `_zhixu/session_event`，旧会话权限由智序在 resume 时自同步，见 D29、已知限制 #4/#9）。
+- **代价**：`events.jsonl` 无上限（有意保留真相）；明文落盘靠 ACL/目录权限保护，不做落盘加密。
+- **证据**：`fixtures/README.md` §6；`src/store.ts`；[已知限制.md](已知限制.md) #1/#7/#10。
+
+## D4 回环 HTTP+WS + 首帧令牌鉴权 + CSP nonce + 页面导航守卫
+
+> **状态：生效**（截至 2026-12-25）
+
+- **背景**：页面必须拿到网关令牌才能建 WS；同时要防跨站嵌入/脚本注入/API 滥用。
+- **备选**：本地 HTTP 无鉴权（太弱）；token 放 cookie/localStorage（WebView 仍能读，和本机读 `data/token` 同级）；复杂 OAuth（自用无意义）。
+- **决定**：仅监听回环；HTTP 校验 Host 白名单；WS 校验 Origin；连接后 5 秒内首帧 `auth`，SHA-256 + 常数时间比较；`GET /` 仅顶层文档导航，令牌注入 JSON 时转义 `<>&`，每次响应随机 nonce，CSP 禁止 `unsafe-inline` 与第三方源。保留令牌轮换（4004 断开重连 reload）。
+- **代价**：本机任意进程仍可读 `data/token`/页面；`GET /` 的导航头缺失时放行本机脚本（因为本机本就能读 token，只为挡跨站嵌入）。轮换若被 `config.json`/环境变量固定会被旧值覆盖（已文档化）。
+- **证据**：`src/server.ts`（`navigationAllowed`/`serveIndex`/`upgradeAllowed`/auth 流程）；`test/gateway.test.ts` 安全用例；[已知限制.md](已知限制.md) #5。
+
+## D5 三层凭据优先级 + `credentials.env` + 最小暴露
+
+> **状态：生效**（截至 2026-12-25）
+
+- **背景**：开发期 `.env` 长期被其他脚本共用，不适合当桌面应用唯一凭据；Key 明文不能进日志/前端/响应。
+- **决定**：进程 env `DEEPSEEK_API_KEY` > `data/credentials.env` > 仓库上级 `.env`；设置弹窗只写 `credentials.env`（`icacls` 收紧到当前用户/SYSTEM/Administrators，非 Windows chmod 600）；前端只拿掩码与来源；余额查询把 Key 仅发给其配置的 DeepSeek 端点；轮换时需自行同步共用 `.env`。
+- **代价**：环境变量或 `.env` 优先级更高时会“遮住”界面保存的值（UI 已提示来源）；仍需用户自己轮换泄露过的 Key。
+- **证据**：`src/config.ts`（`loadCredentialLayers`/`buildUpstreamEnv`）、`src/credentials.ts`、`src/billing.ts`；`test/billing.test.ts`、`test/gateway.test.ts` 凭据用例。
+
+## D6 固定 DSH 版本 + 隔离 DSH_HOME + 显式 WebView2 数据目录
+
+> **状态：已退役**（2026-12-23，被 [D29](DECISIONS.md#d29-退役-dsh-回退智灵只接智序智序适配并入核心) 取代）；全文见 [DECISIONS-ARCHIVE.md](DECISIONS-ARCHIVE.md#d6)
+
+## D7 审批 fail-closed 与上下文关联
+
+> **状态：生效**（截至 2026-12-25）
+
+- **背景**：ACP `session/request_permission` 只带 `toolCallId` 与选项；命令/路径/理由是模型给的工具入参；审批是安全边界，不能靠猜。
+- **决定**：用 `toolCallId` 回查前序 `tool_call` 的 `title/rawInput` 与 `justification`；拿不到就元数据为空，UI 明确“建议拒绝”。所有非明确 allow 路径一律拒绝：60 秒超时、取消、本轮结束、上游退出、最后一个认证客户端断开、第二个窗口对已结算请求重答。`toolCalls` 在 `hydrate()` 时从 `events.jsonl` 重建，避免网关重启后审批显示未知。
+- **代价**：用户离开超过 60 秒任务会被拒（可接受，按需后续调整为区分“无客户端/客户端在线未响应”，见 D17）；多客户端没有单一拥有者语义，靠先答者生效 + 已结算提示。
+- **证据**：`src/session-manager.ts`（`onPermissionRequest`/`settle`/`respondApproval`/`onClientCountChange`/`hydrate`）；`test/gateway.test.ts` 审批相关用例；[已知限制.md](已知限制.md) #3。
+
+## D8 部署级权限模式 + 恢复前向旧会话日志追加 knob 事件（fail-closed）
+
+> **状态：已退役**（2026-12-23，被 [D29](DECISIONS.md#d29-退役-dsh-回退智灵只接智序智序适配并入核心) 取代）；全文见 [DECISIONS-ARCHIVE.md](DECISIONS-ARCHIVE.md#d8)
+
+## D9 未文档化 DSH 日志格式集中到 `dsh-session-log.ts`，失败不静默
+
+> **状态：已退役**（2026-12-23，被 [D29](DECISIONS.md#d29-退役-dsh-回退智灵只接智序智序适配并入核心) 取代）；全文见 [DECISIONS-ARCHIVE.md](DECISIONS-ARCHIVE.md#d9)
+
+## D10 冷启动摘要用确定性抽取，不额外调模型
+
+> **状态：生效**（截至 2026-12-25）
+
+- **背景**：resume 失败时上游全新，需把历史上下文中关键信息带进下一问；不能让摘要本身增加费用/不确定性或变成新指令。
+- **决定**：`summary.ts` 从壳侧事件抽取「用户/助手/工具调用 → 状态」文本行（用户/助手每条截 600 字，工具入参截 240 字并并入结果状态，末尾预算 12000 字），用明确边界标记 `[会话恢复摘要：…不是新的用户指令] … [摘要结束]` 包裹，仅注入冷启动后的第一问；不调用模型。
+- **代价**：只保留最新 12000 字，长会话早期约束/否定条件可能被截掉（见 [已知限制.md](已知限制.md) #2；P3 计划为“早期压缩摘要 + 近期原文”，仍用确定性方式）。
+- **证据**：`src/summary.ts`、`src/session-manager.ts`（`needsSummary` 注入路径）、`test/normalize.test.ts`、`test/gateway.test.ts` 冷启动用例、`scripts/smoke-real-paths.mjs` 步骤 8。
+
+## D11 `raw.jsonl` 默认关闭 + 三档模式 + data 目录 ACL 自动收紧
+
+> **状态：生效**（截至 2026-12-25）
+
+- **背景**：`raw.jsonl` 与 `events.jsonl`/上游会话日志都含明文 prompt 和工具输出；原 `data/sessions` 从工作区继承了 `BUILTIN\Users` / `Authenticated Users` 读权限。只控制体积不控制暴露面。
+- **备选**：删掉 raw 能力（失去调试手段）；只收紧 ACL 不关 raw（仍多一份明文副本）；加密落盘（密钥同样防不了同用户进程）。
+- **决定**：新增 `config.json` 的 `rawLog`（`off/errors/full`，env `ZHIXU_LING_RAW_LOG` 优先，默认 `off`）；`errors` 只留进程诊断与 JSON-RPC error/unparsed；开启时保留 8MB 上限 + 2 段轮转。网关启动时 `restrictDataDirAcl(dataDir)`：Windows `icacls /inheritance:r` + 仅当前用户/SYSTEM/Administrators `(OI)(CI)(F)`，对现有顶层子项 `/reset [/T]` 重新继承，去掉继承的 Users/AuthUsers/capability ACE，保留完整性标签；DSH 沙箱运行时自行给工作区与 `data/upstream-tmp` 重加 capability ACE。
+- **代价**：旧会话目录中已有的事件仍明文（同用户可读）；`rawLog: errors/full` 需要手动改配置并重启；`webview2` 也一起收紧（已实测页面正常加载）；从 `full/errors` 切回 `off` 不会自动删除旧 `raw.jsonl*`，启动日志会提示数量，需手动清理；子项 `/reset` 任一失败会报 `partial` 并通过日志/页面 toast 告警，需要人工检查残留权限。
+- **证据**：`src/config.ts`、`src/session-manager.ts`（`rawLog`/`isRawErrorEntry`）、`src/store.ts`、`src/data-acl.ts`、`test/gateway.test.ts` raw 模式用例、`test/data-acl.test.ts`、真实 DSH 验证（受限 ACL 下沙箱工具正常写工作区、raw 未生成）；[已知限制.md](已知限制.md) #10。
+
+## D12 计费：价格表配置化（`pricing.json` + 生效日期）+ 幂等账本
+
+> **状态：生效**（截至 2026-12-25）
+
+- **背景**：ACP 不返回 token 拆分/费用；需要展示上下文、缓存命中、速度与今日估算耗费；成本敏感，要保证不重复计费且重启不丢。
+- **决定**：价格表与峰谷规则外置到程序根 `pricing.json`（`config.json` 可用 `pricingPath` 覆盖）：每个模型是带 `effectiveFrom`（北京时间生效日期）的价格条目数组，`costOf` 按每条样本的 `ts` 选择调用当日已生效的最新条目（改价后不会连带重算早先调用）；峰谷规则由 `peak.weekdays`/`windows`/`holidays`/`extraWorkdays` 配置；启动时严格校验（缺失/非法 JSON/字段错误给中文明确错误）。`usage-ledger.ts` 落盘 `data/usage/<日期>.jsonl`，键 `${sessionId}:seq${seq}` 幂等，首次查询从当天 transcript 回填；未知模型/无生效价格不猜价，列入 `unknownModels`；`note` 进入 tooltip。
+- **代价**：官方改价需要维护仓库 `pricing.json`（追加条目并更新 `note`）并同步 `src/usage.ts` 的核验日期；程序根 `pricing.json` 是官方核心文件（入 `install-manifest.json`，覆盖前 `sync-installed.ps1` 会备份本地修改），用户自定义价格应放用户目录并用 `pricingPath` 指向；默认 `holidays` 为空，法定节假日仍需人工维护；缓存写入按未命中价；只统计模型 token。
+- **证据**：`pricing.json`、`src/usage.ts`、`src/usage-ledger.ts`、`src/config.ts`、`test/usage.test.ts`、`test/billing.test.ts`；[已知限制.md](已知限制.md) #8。
+
+## D13 前端：无框架单文件 + DOM 级复用 + 运行中等待指示
+
+> **状态：生效**（截至 2026-12-25）
+
+- **背景**：自用单机、迭代快；流式块会频繁更新，整份重建会重置展开态；长提示词首步推理期间 DSH 按步缓冲，界面必须显示活跃态。
+- **决定**：单文件 HTML/CSS/JS，无构建；所有 markdown 由 `createElement`/`textContent` 构造；transcript 按块 key 复用 DOM，签名用 FNV-1a 哈希保证等长替换也会重渲染；每轮思考/工具合并一个总折叠（滚动放内层 `.group-body`）；运行中在底部渲染脉冲点 +「正在思考…/正在执行工具…」+ 已用耗时（500ms 更新只改 text 节点，不重建）。设置保存顺序改为先 Key 后权限，避免权限已切 Key 失败的半成功。
+- **代价**：单文件约 2700 行并随功能增长；有 `test/web-ui.test.ts` 的 jsdom 冒烟/交互测试（连接认证、会话新建与回复流、主题切换、位置自动定位/重试）作为最低回归保障，但复杂样式与真实 WebView2 渲染仍需手动验收。
+- **证据**：`web/index.html`（`buildBlocks`/`blockSignature`/`renderBlock`/`renderTranscript`/`updatePendingElapsed`）；`test/web-ui.test.ts`；`CHANGELOG.md`；会话 `71229019…` 长消息回合时间线（+25.7s 首条 thought 一次到达）。
+
+## D14 主题跟随原生标题栏 + 桌面快捷方式图标
+
+> **状态：生效**（截至 2026-12-25）
+
+- **背景**：Windows 快捷方式图标引用 exe 内嵌资源，无法跟运行时主题变化；窗口/任务栏图标可以改。
+- **决定**：页面把当前主题上报网关 `/health`；壳每 2 秒轮询，变化时用 DWM 改标题栏三色并用 `WM_SETICON` 切换暖/冷 ico；同时把对应 ico 复制到 `data/desktop-icon.ico`（桌面快捷方式 `IconLocation` 指向它），内容变化后 `SHChangeNotify` 让 Explorer 刷新图标。
+- **代价**：快捷方式需一次性改指向 `data/desktop-icon.ico`；Explorer 图标缓存偶尔需 F5；壳每 2 秒一次本地 `/health` 轮询。
+- **证据**：`desktop/src-tauri/src/main.rs`（`win_chrome::apply`/`sync_desktop_icon`/主题线程）；`CHANGELOG.md`；快捷方式实测切冷/暖后 `data/desktop-icon.ico` 哈希与日志一致。
+
+## D15 显式降级与 note 哲学
+
+> **状态：生效**（截至 2026-12-25）
+
+- **背景**：上游/日志/协议都可能出现未知形状；静默吞掉会让问题到用户层面才暴露，直接抛错又会中断会话。
+- **决定**：未知 ACP update/通知不抛错：保存 `unknown_update` 或 `note(unknown_notification)`（原始线缆仅在 raw 开启时保留）；telemetry、权限同步、resume 失败、冷启动都写 `note` 事件给用户可见反馈；`events.jsonl` 损坏的尾行跳过但保留前面；每类 telemetry 错误每会话只报一次防刷屏。
+- **代价**：transcript 可能出现更多系统提示；note 种类需要随功能维护（见 MAP §11）。
+- **证据**：`src/normalize.ts`、`src/session-manager.ts`、`src/telemetry.ts`、`test/normalize.test.ts`、`test/telemetry.test.ts`、`test/gateway.test.ts`。
+
+## D16 测试策略：假 ACP 全链路 + 真实 fixtures + 真实 DSH 冒烟分层
+
+> **状态：部分修订**（测试分层原则生效；DSH 私有日志 fixtures 与 `smoke-real.mjs` 已由 D29 删除，智序真实冒烟见 `scripts/smoke-real-paths.mjs`）
+
+- **背景**：真实模型调用慢且计费；纯静态测试又覆盖不到进程/协议/安全边界。
+- **决定**：单测用确定性 `support/fake-acp.mjs`（关键字触发慢/崩溃/审批/未知更新/stderr，状态文件持久会话，`FAKE_ACP_CLOSE_DELAY_MS` 模拟关闭延迟）+ 临时目录配置跑完整网关协议；解析/归一化用真实 ACP 录像 fixtures；DSH 私有日志用 9 份真实日志 fixtures 回放；真实 DSH 只放在手动冒烟 `scripts/smoke-real-paths.mjs`（9 步含权限同步）。`rawLog` 测试默认 `off`，需断言 raw 的用例显式 `rawLog:'full'`。
+- **代价**：每次 `createGateway` 在 Windows 上会执行 ACL 收紧（小目录开销可接受）；真实冒烟消耗少量 API 费用，不放进 `npm test`。
+- **证据**：`test/`、`support/fake-acp.mjs`、`test/helpers.ts`、`fixtures/`、`scripts/smoke-real-paths.mjs`。
+
+## D18 模型下拉统一为两个：折叠 DSH 旧默认模型别名
+
+> **状态：生效**（截至 2026-12-25）
+
+- **背景**：DSH ACP 应用出厂配置的默认模型是旧别名 `deepseek-v4-flash`，而 `dsh-llm-deepseek` 内置目录只有 `deepseek-flash` 与 `deepseek-v4-pro`；`dsh-acp` 的 `model-control` 在发现当前值不在目录里时会把 `{name: resolved.model}` 插到选项最前，于是新会话出现三个选项（旧别名 + 两个目录项），用户切过一次模型后才变回两个。实测真实 DSH `session/new`：`currentValue` 为 `["deepseek-official","deepseek-v4-flash"]`，DeepSeek API 组恰好 3 项。
+- **备选**：改 DSH 安装/profile 的默认模型为 `deepseek-flash`（改上游或用户 profile，升级易冲突，旧会话仍可能残留别名）；只在设置里默认切一次模型（多一次配置写入，旧会话仍三个）；前端隐藏第三项（只是展示层，网关/meta/多客户端仍不一致）。
+- **决定**：新增 `src/model-options.ts`，`normalizeConfigOptions()` 按 `(provider, canonicalModelId(model))` 折叠重复项、优先保留规范目录项并重写 `currentValue`；真实不同的模型不折叠。网关在创建、恢复、`config_option_update`、`session.setConfig` 与 `hydrate`（旧 meta）处统一调用；`session.load` 返回归一化后的 `configOptions`，前端加载会话优先用它（不依赖 `events.jsonl` 里历史 `config` 事件）, 模型显示名也识别旧别名。计费模块复用同一个 `canonicalModelId()`，避免别名表两处漂移。
+- **代价**：会话在用户主动切模型前，上游实际运行的仍是旧别名 `deepseek-v4-flash`（与 `deepseek-flash` 同模型同计费，仅下拉展示归一为 DeepSeek-V4.1-Flash）；未来 DSH 若真的新增第三个规范模型，仍会正常显示，不会被硬限成两个。
+- **证据**：`src/model-options.ts`、`src/session-manager.ts`、`web/index.html`、`test/model-options.test.ts`、`test/gateway.test.ts`（`FAKE_ACP_LEGACY_MODEL=1` 用例）、对真实 DSH `session/new` 的探测（带 API Key 时 3 项）。
+
+## D19 内置身份走系统提示 overlay，不写用户 AGENTS.md
+
+> **状态：部分修订**（“不写用户 AGENTS.md”原则生效；`identity.patch.yml` 机制已由 D29/host-prompt 槽位取代）
+
+- **背景**：v0.9.1 为让智灵知道自身身份，曾让 `prepareDshHome` 自动创建/改写隔离 `dsh-home/AGENTS.md` 的受管块。这会把产品内置内容混进用户文件，越过了“用户文件归用户”的边界；内置内容也容易被随手扩张。
+- **备选**：继续维护 AGENTS.md 受管块（与用户内容混写，用户无法完全掌控）；压根不做内置身份（智灵新会话不知道自己是谁）；用第三方记忆/插件（过重且引入外部依赖）。
+- **决定**：内置身份与用户空间物理分层——`src/identity.ts` 生成应用自有的 `data/identity.patch.yml`，经 DSH `--patch` 注入 `system-prompt`（覆盖时保留原 `personaPrefix` 并追加 `personaSuffix` 身份卡），任何 AGENTS.md 都不由程序自动创建或修改；升级时仅清理旧版受管块标记（块外用户内容保留，只剩块则删空文件）。`config.json` 的 `identity`（默认 `true`）可关闭内置 overlay。内置身份文本由产品决定，当前为精简版两行（见 CHANGELOG 2026-12-20），修改需登记 CHANGELOG。
+- **代价**：依赖 DSH `system-prompt` 的 `personaPrefix`/`personaSuffix` 配置与 `--patch` 行为；DSH 升级若改默认 personaPrefix 需同步更新 `BASE_PERSONA_PREFIX`（`docs/subsystems/system-prompt.zh.md`）。内置身份与用户 AGENTS 互不混写，用户全局/工作区 AGENTS 完全自主。
+- **证据**：`src/identity.ts`、`src/config.ts`、`src/session-manager.ts`、`src/acp-client.ts`、`test/config.test.ts`；`dsh --profile acp --patch <identity.patch.yml> --dump-config` 验证合成后的 `system-prompt` 同时含 personaPrefix 与 personaSuffix。
+
+## D20 影子工具策略：先只读观察，不做强制拦截
+
+> **状态：生效**（截至 2026-12-25）
+
+- **背景**：审批/权限安全讨论中，容易把「规则引擎、熔断、影响预览、快照、强制校验」当成智灵已有能力；实际 0.9.5/1.0.0 只有权限档位、DSH 写沙箱与逐次提权审批，且本机自用配置是 `danger-full-access`（`approval='never'`，多数危险命令不会触发审批）。Codex 的 `execpolicy` 值得借鉴，但直接引入会带来 Rust sidecar、规则维护和误报成本，也可能把主产品带向过度保守。
+- **备选**：直接搬 Codex `execpolicy` 并自动拦截（依赖与维护重、未经本机流量校准、误拦风险）；继续不做任何观察（拿不到真实分布，无法判断规则是否有价值）；只加 UI 提示但无数据支撑（噪声无法量化）。
+- **决定**：先做零行为的影子观察（`src/features/policy-shadow/policy.ts`）——只在收到新 `tool_call` 时按模型入参静态分类 `allow/prompt/deny`，写本地聚合统计与 1MB×2 轮转 JSONL；审批请求附带只供展示的 `policyHint`，由前端在原始入参旁提示理由/路径/提权档位与免责声明。**不拦截、不自动应答、不改执行行为、不动默认权限档与身份提示词**；`danger-full-access` 下只审计不拦截。
+- **代价**：`data/policy-shadow.json(l)` 会明文记录截断命令/路径摘要（仍受 `data/` ACL 保护，轮转有上限）；规则第一版必然有漏报/误报（变量、通配符、别名、`node -e`/`python x.py` 内部、动态拼接都看不到），只能当观察数据而非安全保证；`prompt`/`deny` 在不启用前不提供强制保护。
+- **止损条件**：若影子数据显示自动判定使人工介入变多、常见开发命令被大量标 `prompt`/`deny`，则保持只读审计不启用拦截；启用需另行评审（只对很小的高置信度红线 deny，其余提示/放行），且只有当规则需要 shell 语法解析/DSL 时才考虑引入 Codex `execpolicy` 独立 sidecar（Apache-2.0，保留许可/NOTICE 并登记第三方许可汇总）。
+- **证据**：`src/features/policy-shadow/policy.ts`、`src/session-manager.ts`（`applyToolState`/`onPermissionRequest`）、`src/protocol.ts`（`ApprovalPolicyHint`）、`web/index.html`（`renderPolicyHint`）、`test/features/policy-shadow.test.ts`、`test/gateway.test.ts`、`test/web-ui.test.ts`；现状核对见 `docs/已知限制.md` #11。
+
+## D21 受控授权（Scope Card）试做后移除：不显性时不改变模型行为，审批自动放行在自用档位不触发
+
+> **状态：生效**（截至 2026-12-25）
+
+- **背景**：曾为「在合法范围内减少误拒与审批摩擦」试做受控授权：`data/scope.json` 记录授权范围（`scopeType`/`targets`/`note`），`approval-policy.ts` 在 `workspace-write` 下自动放行声明可信目录内的低风险写文件审批、并给高风险命令加 `risk` 标注。早期还向身份 overlay 注入过 `[授权范围上下文]`，后按「不显性」决定移除提示词注入。实际复盘发现：注入移除后，scope 只在本机审批链路里有作用；而自用配置是 `danger-full-access`（DSH `approval='never'`，不发 `request_permission`），自动放行与高风险标注根本不会触发；界面和配置却多出 scope 区域、协议与持久化文件，属空转复杂度。
+- **备选**：A. 保留 scope 与自动放行（等将来用 `workspace-write` 时可能有用）；B. 彻底删除 scope-store / approval-policy / `scopedAuth` 配置 / `scope.get`/`scope.set` 协议 / 设置区，审批卡保留影子策略的 `policyHint` 提示。
+- **决定**：选 B。删除 `src/scope-store.ts`、`src/approval-policy.ts`、`scopedAuth` 配置、`scope.*` 协议、`hello.scopedAuthEnabled`、`approval_request.risk` 与设置页「授权范围」区；`onPermissionRequest` 只保留原有 `policyHint = buildApprovalPolicyHint(...)`（只读观察，不影响裁决）。自判开关（D22）与影子策略（D20）保留。若未来真的切回 `workspace-write` 且需要审批减负，再按当时需求重新设计（不要恢复一套不触发的配置）。
+- **代价与边界**：失去「可信目录自动放行」这一可能性；`danger-full-access` 下危险命令依旧没有二次确认（DSH 协议层不发审批，[已知限制.md](已知限制.md) #12 仍保留该边界）；内容误拒问题本就不由 scope 解决。
+- **证据**：`src/session-manager.ts`（`onPermissionRequest` 现只附 `policyHint`）、`src/config.ts`、`src/protocol.ts`、`web/index.html`；`test/gateway.test.ts`、`test/web-ui.test.ts`、`test/config.test.ts`（移除 scope 用例后 118 条全过）。
+
+## D22 自判开关：用户按需开启的条件注入提示（默认关闭）
+
+> **状态：生效**（截至 2026-12-25）
+
+- **背景**：用户要求不再继续研究复杂破甲方案，只做一个开关控制一句提示词：开关开启时才注入，让模型自行判断当前问题是否放宽保守拒答、能放宽到什么程度（判断过程不展示给用户；拿不准时可检索公开同类案例；综合判断）。关闭时完全不注入，沿用「不显性」默认。
+- **备选**：A. 任何情况都不注入提示；B. 常驻显式破甲提示（易被识别为越狱框架、攻击面大）；C. 开关控制的条件注入内部判定提示（本决策）。
+- **决定**：新增 `config.json` 的 `selfJudge`（默认 `false`）与设置页复选框（`judge.get` / `judge.set`）。开启时在应用自有 `identity.patch.yml` 的 personaSuffix 末尾追加 `src/features/self-judge/prompt.ts` 的默认内部判定提示（可由 `data/self-judge.md` 覆盖，≤8000 字）；关闭时不注入。切换时运行中会话返回 `session_busy`，空闲上游回收后下一条消息生效。不改内置身份五句、不写 AGENTS.md、不改 DSH 宿主。
+- **代价与边界**：显式 meta 提示可能被模型识别为越狱框架而更保守，也依赖模型是否真按提示做内部权衡与检索；不绕过模型对齐、云端 `safety_check`/内容审核与硬拒答；效果未验证，不代表研究完成，需 A/B 才能判断是否值得保留；自定义提示词内容由用户负责。
+- **证据**：`src/features/self-judge/prompt.ts`、`src/identity.ts`、`src/config.ts`、`src/session-manager.ts`、`src/server.ts`、`web/index.html`；`test/features/self-judge.test.ts`、`test/gateway.test.ts`、`test/web-ui.test.ts`。
+
+## D23 API Key 优先级：应用内保存优先于系统环境变量，支持清除回退；凭据文案重写
+
+> **状态：生效**（截至 2026-12-25）
+
+- **背景**：本机存在系统环境变量 `DEEPSEEK_API_KEY` 时，原优先级（env > credentials > legacy）让设置页保存的新 Key 不生效，状态卡只能显示橙色警告“在这里保存的 Key 不会覆盖它”，换 Key 实际不可用；同时状态卡混排来源/端点/保存路径/警告，信息重复且技术味重。
+- **备选**：A. 保持 env 优先，界面禁用 Key 输入并提示去改环境变量（用户想换 Key 必须动系统设置）；B. 改为应用内保存优先，并允许清除回退环境变量。
+- **决定**：选 B。优先级改为 `data/credentials.env` > 进程 env > 仓库上级 `.env`（`getCredentialStatus`、`buildUpstreamEnv`、`collectDeepSeekKeys` 同步）；新增 `credentials.clear` / `clearApiKey`（移除本机主 Key 与 Base URL、保留其它条目、清空删文件）供「清除本机保存的 Key」回退；`CredentialStatus` 新增 `envKeyDetected` 用于提示覆盖/回退。设置页文案走「不显性」：弹窗顶部说明与各字段说明段落全部移除，收进 `?` 图标（`title` 悬浮提示）；状态卡只留掩码 + 来源徽标 + `?`（覆盖/回退说明在 title 内），去掉裸保存路径与重复告警；保存成功 toast 显示新掩码。随后再拆出**专用启动配置页**（`#setup-screen`）：未配置 Key 时启动自动进入（不再自动弹设置弹窗，可「稍后」）；设置「连接」区只留状态卡 +「更换 API Key」按钮，点开同一页完成更换/清除（保存状态与主界面共用 `credentials.*` 接口）。界面不再展示或收集 Base URL：启动页只有 API Key 一个输入框，状态卡与 `?` 提示都不出现端点；自定义端点仍可通过 `data/credentials.env` 或环境变量 `DEEPSEEK_BASE_URL` 配置（后端保留读取与规范化）。
+- **代价与边界**：若用户刻意用环境变量统一管理 Key，在应用里保存会覆盖它（但不会改系统环境变量本身，清除本机 Key 即恢复）；Base URL 跟随当前 Key 来源分层回退；状态卡只显示掩码，明文不出网关。
+- **证据**：`src/credentials.ts`、`src/config.ts`（`buildUpstreamEnv`）、`src/billing.ts`（`collectDeepSeekKeys`）、`src/server.ts`、`web/index.html`；`test/billing.test.ts`、`test/gateway.test.ts`、`test/web-ui.test.ts`（全量 146 条全过）。
+
+## D24 智序显式扩展（M3）：双 flavor 兼容，智序上游不再读/改会话日志
+
+> **状态：已退役**（2026-12-23，被 [D29](DECISIONS.md#d29-退役-dsh-回退智灵只接智序智序适配并入核心) 取代）；全文见 [DECISIONS-ARCHIVE.md](DECISIONS-ARCHIVE.md#d24)
+
+## D25 三层替换边界：智灵与智序固定，仅智心可切换
+
+> **状态：部分修订**（三层边界与仅智心可切换生效；“DSH 回退代码保留作故障兜底”已由 D29 删除）
+
+- **背景**：讨论“智心（模型认知层）、智序（harness）、智灵（桌面壳+网关产品）”是否都应可随意替换。用户 2026-12-21 先收敛为“智心/智序可切换、智灵不行”，随后**再次更正：智序也不能更换，只能换智心**。
+- **决定**：智灵（`zhixu-ling` 桌面壳 + 网关 + 前端 + 会话/审批/凭据/账本 + 产品身份）与智序（`zhixu-harness`：agent loop、工具/沙箱/审批、能力层、guard、prompt-contract、会话与压缩策略）都是固定产品组成，不建设通用宿主替换层，也不把“可换 harness”当产品能力；`host-prompt.json` 的 owner 保持 `zhixu-ling`，智序是唯一运行底座。**唯一对外承诺可切换的是智心（模型认知层）**：模型/provider 可配置，但产品名、harness 行为、提示词契约、安全底线与工具权限不随模型切换改变。
+- **边界与代价**：智灵/智序固定意味着不投资多 harness 适配与第三方宿主泛化；仓库中现有 `zhixu ↔ DSH` 回退代码仅保留作故障兜底/开发逃生口，不再是产品可替换卖点，也不再围绕它扩展新治理能力（DSH 路径没有 prompt-contract/guard/能力层，行为与智序不同）。智心切换当前只接了 DeepSeek 凭据与模型列表，跨厂商/provider 切换尚未产品化；切换模型时必须保持身份诚实（产品名 ≠ 模型名）、并补各模型的能力/成本/缓存与提示词敏感性验证。
+- **智心切换名单（2026-12-21）**：用户限定首版接入四家即可——**MiniMax、DeepSeek、GLM（智谱）、Kimi（月之暗面）**，不再扩大厂商范围。实现时具体模型 ID、端点、上下文窗口与定价以各家官方文档/价格页为准，不凭记忆填写；首版只有 DeepSeek 测试凭据，其他三家需用户提供测试凭据后才能做真实调用验收。
+- **落地状态（2026-12-21）**：智序 profile 已挂 pi-ai 三条目录路由（MiniMax/GLM/Kimi）+ DeepSeek 直连，四家在 ACP 模型选项按 provider 分组；真机逐家切换回复 pong 均成功（四家 Key 已配置）。身份卡已改为跨模型口径；设置弹窗已补 MiniMax/GLM/Kimi Key 保存/清除（`credentials.env` 优先于 env/.env）；`pricing.json` 已补 GLM/Kimi/MiniMax（M3/M2.7）官方价，MiniMax-M4/M3.1-Flash 官方按量页未列价暂缺；四家完成 code-fix / missing-read-recovery / persona-harness-identity / long-context 评测全过（详见内部评测报告）；首启引导页已支持选四家厂商并保存 Key；新会话默认沿用上次在右侧选过的模型（见 D26）。仍待：M4/M3.1-Flash 定价、推理强度/视觉/工具审批差异深度评测、压缩触发后的摘要质量对比。
+- **证据**：用户 2026-12-21 最终更正与名单限定；相关现状见 `src/session-manager.ts`、`src/identity.ts`、`src/config.ts` 与智序的提示词契约层；上游已有多厂商适配器及 `minimax(-cn)`、`moonshotai(-cn)`/`kimi-coding`、`zai`/`zai-coding-cn` 等目录路由可供接线，但智序当前 profile 只挂了 DeepSeek 直连适配器。
+
+## D26 首启引导页选厂商 + 新会话沿用上次选的模型
+
+> **状态：已退役**（2026-12-23，被 [D29](DECISIONS.md#d29-退役-dsh-回退智灵只接智序智序适配并入核心) 取代）；全文见 [DECISIONS-ARCHIVE.md](DECISIONS-ARCHIVE.md#d26)
+
+## D27 运行状态多厂商余额：三家接口查询，GLM 标注不支持
+
+> **状态：生效**（截至 2026-12-25）
+
+- **背景**：智心切到四家后，右侧运行状态的余额仍是 DeepSeek 专用（只查 `/user/balance`），切到其他厂商后余额缺失/误导。
+- **备选**：A. 隐藏余额项；B. 尽量接各厂商公开余额接口，没有公开接口的明确标注不支持。
+- **决定**：选 B。`fetchBalances` 并行查询已配置厂商：DeepSeek 多 Key `/user/balance`；MiniMax `GET https://api.minimaxi.com/account/query_balance`（`available_amount`/`cash_balance`/`voucher_balance`）；Kimi `GET https://api.moonshot.cn/v1/users/me/balance`（`available_balance`/`voucher_balance`/`cash_balance`）。GLM 未提供公开余额接口（coding plan quota 端点对当前非套餐 Key 返回“不存在 coding plan”），返回 `unsupported` 提示项不发请求。前端汇总同币种余额并列出明细，Key 增删后刷新；未配置任何厂商 Key 时隐藏。
+- **代价与边界**：MiniMax/Kimi 使用国内站端点与人民币元；若用户 Key 属于国际站或计价币种不同会查询失败/币种标注不准，需按端点实际返回调整；GLM 只能提示去控制台查看；余额接口非代理核心链路，失败不阻塞会话。
+- **证据**：真机 GET 探测响应（DeepSeek `/user/balance`、MiniMax `/account/query_balance`、Kimi `/v1/users/me/balance`、GLM quota 端点返回 code 500）；`src/billing.ts`、`web/index.html`、`test/billing.test.ts`、`test/web-ui.test.ts`（全量 146 条）。
+
+## D17 推迟项（P2/P3 与发布阶段）
+
+> **状态：生效**（截至 2026-12-25）
+
+按当前共识，以下明确“现在不做、知道边界”：
+
+| 项 | 现状与理由 | 触发/下一步 |
+|---|---|---|
+| 前端自动化覆盖（P3） | 已有 `test/web-ui.test.ts` jsdom 冒烟；真实 WebView2 样式/滚动/大列表仍靠手动与桌面冒烟 | 引入真实浏览器端到端（Playwright/WebView2）覆盖关键视觉与滚动 |
+| 审批超时区分场景（P2） | 统一 60s 超时拒绝（fail-closed 最简单安全） | 区分“无客户端在场”立即取消 vs “客户端在线未响应”可配置更长超时；保持默认拒绝，改动需登记 CHANGELOG |
+| 分层冷启动摘要（P3） | 最新 12000 字；早期约束可能被截 | “早期确定性摘录（最早用户约束/改过文件/关键决策）+ 近期原文” |
+| 多客户端单拥有者（不修） | 自用单机，先答生效 + 已结算提示足够 | 多窗口协作时再引入会话所有者 |
+| `events.jsonl` 上限/加密（不修） | transcript 是真相；密钥防不了同用户进程 | 手动清理旧会话；OS 级隔离或独立账户 |
+| 代码签名/公开更新/自动升级（发布阶段） | 配置/数据已迁到 per-user AppData；NSIS 安装器、随包 Node、升级前 DIY 核心文件备份、卸载保留数据与手动只读更新检查已实现；仍未签名、未配置公开更新源，也没有自动下载/回滚 | v1 前确定证书与公开 Release/HTTPS update.json，完成干净 Windows 验收；若以后做自动更新，必须补下载哈希/签名校验、原子替换与回滚 |
+
+## D28 纯发行集差异：内测专属能力迁入特性目录、公开版由构建脚本裁剪
+
+> **状态：生效**（截至 2026-12-25）
+
+- **背景**：2026-12-22 公开版 v1.1.0 是从 `main` 在 `public` 分支手工做减法（删 6 个内测模块 + 改写 8 个核心文件摘接线 + 手改前端/测试/文档，57 文件 +369/−3919）得到的；每次发版都要重做手工改写，容易漏改/漂移，不算真正的「同一份源码、发行集不同」。用户认可「纯发行集差异（只减不增、不改源码）」的方向。
+- **备选**：A. 保留 `public` 分支手工减法；B. 核心源码加特性开关或标记块由发布脚本删除行；C. 内测能力迁入独立目录 + 核心经扩展接口按目录发现，公开树只删目录不删核心源码行。
+- **决定**：选 C。内测专属代码全部收进 `src/features/<id>/`（`location`/`self-judge`/`policy-shadow`/`zhixu`），前端资源进 `web/features/`、测试进 `test/features/`；核心通过 `LingFeature` 钩子（配置键认领/解析、profile 兼容、系统提示块、上游 prepare/通知/事件/观察/审批补充、WS/HTTP/hello/前端资源、外部主机白名单）装配，`loadFeatures()` 扫目录动态 import，目录不存在即零特性。`scripts/build-public.mjs` 按目录清单删除上述目录与 `release/`，用 `release/public/` 覆盖公开版文档与配置模板，`--verify` 在产物里跑 typecheck + `scripts/run-tests.mjs`。`pi-ai-routes` 多厂商路由补丁回归核心并纳入默认 DSH patch 参数（公开版与内测 DSH 回退路径共用）。版本进入 `1.2.0-dev.1`。
+- **代价**：核心多了一层间接与动态目录发现（类型/接线不在单个静态 import 图里，靠 `test/features` 与构建脚本的 `--verify` 兜底）；`config.json` 的特性键校验推迟到特性 `validate/resolve` 且存入 `config.featureValues`（不再是 `GatewayConfig` 上的具名字段）；对外文案（README/CHANGELOG/docs/config.example.json/使用说明）仍在 `release/public/` 逐版维护（不属源码接线）；旧 `public` 分支/worktree 成为历史遗留需在下次发版时清理口径。
+- **证据**：`src/features.ts`、`src/features/*`、`web/features/*`、`scripts/build-public.mjs`、`scripts/run-tests.mjs`、`docs/MAP.md` §16、`docs/OPERATIONS.md` §6.0；验证：内测 161 条 + typecheck 全过，公开树 126 条 + typecheck 全过（`<仓库根>-pubcheck`，验证后删除）。
+
+## D29 退役 DSH 回退：智灵只接智序，智序适配并入核心
+
+> **状态：生效**（截至 2026-12-25）
+
+- **背景**：D24 的双 flavor 让同一件事维护两套机制（用量/缓存：显式 `_zhixu/session_event` vs 解析未文档化的 `session.v4.jsonl.zstd`；权限恢复：上游 resume 自同步 vs 改写会话日志；profile 准备：`--dump-config` vs 复制 `~/.dsh` 模板；提示词注入：`host-prompt.json` 槽位合同 vs `identity.patch.yml`），分支藏在 `upstream.prepare` 等特性钩子后面。2026-12-23 凌晨的冒烟事故是直接诱因：`loadConfig(..., features = [])` 第三参可选，冒烟脚本漏传在类型上完全合法，profile 兼容钩子因此没生效，智序 profile 被悄悄装成 `dsh-base`。用户决定：「不再回退 dsh，以后智序与智序之灵浑然一体，只有智心可切换。」
+- **备选**：A. 保留双 flavor，只把 `features` 改必传；B. 退役 DSH 回退，智序适配并入核心，`features` 同时改必传。
+- **决定**：选 B。
+  1. 删除 DSH 回退路径：`telemetry.ts`、`dsh-session-log.ts`、`dsh-session-permission.ts`、`pi-ai-routes.ts`（多厂商路由由智序 profile 自带）与 `src/features/zhixu/`；`LingFeature` 去掉 `profile`/`upstream.prepare`/`handleNotification`/`usesExplicitEvents`/`runtimeName` 钩子，特性只剩配置认领、提示块、只读观察与审批提示、WS/HTTP/前端资源。
+  2. 智序适配并入核心：`src/zhixu-ext.ts`（握手校验与 `_zhixu/session_event` 归一化）、`src/host-prompt.ts`（`data/host-prompt.json` 槽位合同；`userPromptFile`/`orgPolicyFile` 成为核心配置键）。
+  3. `initialize` 未声明 `_meta.zhixu.protocol === 1` 即启动失败（`error(upstream_start_failed)`），提示把 `dsh.bin` 指向智序；该失败不走「去掉用户 patch 重试」。
+  4. `prepareDshHome` 只接受/生成智序 profile（`isZhixuProfile` 按 `dsh.profile.bundles` 是否含 `@zhixu/harness-acp`），不再复制 `~/.dsh/profiles/acp`；`dsh.bin` 不再有指向全局 DSH 的默认值。
+  5. `loadConfig(overrides, configPath, features)`、`SessionManagerDeps.features`、`GatewayDeps.features` 全部必传；`createGateway` 不再自行 `loadFeatures()`，由入口加载一次并显式下发。
+  6. 旧版 `data/identity.patch.yml`、`data/pi-ai-routes.patch.yml` 启动时自动清理；删除 `scripts/smoke-real.mjs`、`fixtures/capture.mjs` 与 `fixtures/dsh-home/`（含 9 份真实私密会话日志副本）。
+- **代价与边界**：
+  - 公开版：公开树同样只接智序，而智序是内部仓库，`release/public/` 仍是 v1.1.0（DSH 版）文档。在智序可对外分发之前，`build-public.mjs` 的产物**不可发布**；已发布的 v1.1.0 不受影响。如何处理公开版（等智序公开再发版，或只维护内测版）待用户决定。
+  - 配置键与环境变量名沿用 `dsh.bin`/`dshHome`/`DSH_*`，以兼容现有用户配置与桌面壳；是否改名待定。
+  - 高德 `AMAP_WEB_KEY` 的优先级同时统一为「`credentials.env` > 进程环境变量 > `.env`」，与 D23 的 DeepSeek Key 同序（此前是环境变量优先，属第四套规则）。
+- **证据**：`src/session-manager.ts`（`initializeZhixu`、`startUpstream`）、`src/config.ts`（`isZhixuProfile`、`prepareDshHome`、`loadConfig`）、`src/identity.ts`（`removeLegacyOverlays`）、`src/features.ts`、`test/gateway.test.ts`（非智序上游被拒）、`test/config.test.ts`、`test/zhixu-ext.test.ts`；验证：`typecheck` 通过、全量 147 条通过、真实智序 9 步冒烟全过、公开树构建校验通过（121 条）。
+
+## D30 第五家厂商：腾讯云 TokenHub（2026-12-24）
+
+> **状态：生效**（截至 2026-12-25）
+
+- **背景**：用户「现在给智灵加入第五家厂商吧，腾讯，key 已经有了」。此前 D25 的「首版四家」名单与 `docs/DECISIONS.md` 里 2026-12-21 的「不再扩大范围」是当时的范围约定，现由用户明确追加腾讯。
+- **备选**：A. 让上游把 TokenHub 聚合的 170 个模型全挂进腾讯组；B. 只收腾讯自营在线 chat 模型 `hy4-flash` / `hy4`（`hy4-flash` 默认）；C. 复用现有四家里的同名模型（把腾讯当第三方聚合器）——放弃。
+- **决定**：选 B。上游 `zhixu/harness-acp/cordis.patch.yml` 在 `llm-pi-ai` 手声明路由 `tencent-tokenhub`（pi-ai 无内置腾讯目录）：`displayName: 腾讯`、`apiKeyEnv: TENCENT_API_KEY`、`api: openai-completions`、`baseURL: https://tokenhub.tencentmaas.com/v1`（广州站）、`compat: { thinkingFormat: deepseek, supportsStore: false }`，两个模型 `hy4-flash`（Hy4 flash）/`hy4`，各 `contextWindow: 1024000`、`maxTokens: 64000`、`input: [text, image]`、`reasoningEfforts: { off:, high: high }`（TokenHub 用 `thinking.type` + `reasoning_effort`，Hunyuan 官方支持 `high`/`no_think`、默认 high；`deepseek` 形态在 off 时发 `thinking: {type:'disabled'}`、high 时发 `thinking: {type:'enabled'}` + `reasoning_effort: high`）。
+- **智灵接入**：`credentials.ts` 五家厂商加 `tencent`/`腾讯`/`TENCENT_API_KEY`；`model-options.ts` 路由映射 `tencent-tokenhub` ↔ `tencent`、显示名 `腾讯`、默认模型 `hy4-flash`（`DEFAULT_PROVIDER_IDS` 末位）；`billing.ts` 返回 `ok:false` 的暂不支持项（TokenHub API Key 无公开余额接口，账户/套餐用量需腾讯云 TC3 签名 API 或控制台，不逆向、不发请求）；`usage-ledger.ts` 的 `vendorOfModel` 把 `hy4`/`hunyuan` 归腾讯；身份卡改为五家口径（`DeepSeek/MiniMax/GLM/Kimi/腾讯`，示例含 `Hy4 flash`，仍压缩到 257 字 ≤260 上限）；`pricing.json` 录入官方价（`hy4-flash` 0.5/2/0.02；`hy4` 目录价 6/18/0.3，2026-12-24～2026-12-31 限时 5 折 3/9/0.15，2027-01-01 起恢复）；设置页/首启引导页五家下拉与提示文案；`support/fake-acp.mjs` 的 `FAKE_ACP_PROVIDERS` 夹具加入腾讯组。
+- **代价与边界**：`hy4`/`hy4-flash` 支持图片输入（实测 `image_url` 两模型均识别颜色；官方文档称 Hy4 引入视觉），与 DeepSeek Flash 一样可接收粘贴图片；`reasoningEfforts` 只列官方 Hunyuan 文档确认的 `off`/`high`（未把通用协议文档的 low/medium 写进 UI）；TokenHub 的 170 个聚合模型（DeepSeek/GLM/Kimi/MiniMax/Step/MiMo 等）不进腾讯组，避免与四家重复和未验证模型混入；腾讯模型缓存/工具调用需按模型实测（本次真机只验证 pong 与工具调用协议可用）。
+- **证据**：智序侧 `zhixu/harness-acp/cordis.patch.yml`、`zhixu/scripts/probe-models.mjs`、`zhixu/cli/test/cli.test.mjs`、`zhixu/scripts/test/probe-models.test.mjs`、`zhixu/DECISIONS.md` 第 28 条；智灵侧 `src/credentials.ts`、`src/model-options.ts`、`src/billing.ts`、`src/usage-ledger.ts`、`src/identity.ts`、`pricing.json`、`web/index.html`、`test/billing.test.ts`、`test/model-options.test.ts`、`test/model-usage.test.ts`、`test/gateway.test.ts`、`test/web-ui.test.ts`；真机经智灵 `AcpProcess` 走真实智序，切 `hy4-flash`/`hy4` 各回复 `pong` 约 1.4s；`probe-models.mjs` 线上 170 / 生效 2、0 模态/上下文差异。
+
+## D31 外置知识库受控写卡边界与知识体检产品化（2026-12-25）
+
+> **状态：生效**（截至 2026-12-25）
+
+- **背景**：dev.17 给会话模型的 `host.context.knowledge` 槽写的是「可自由读写其中的笔记」，但 vault 里同时有 `DistillService` 管理的 `对话沉淀/` 写时快照与用户自己的卡片；模型若改写或删除沉淀/旧卡片会破坏来源与历史，也给「知识库」制造回声。知识体检此前只有运维脚本 `scripts/knowledge-health.mjs`，日常用户无法在应用内触发。
+- **备选**：A. 保持「可自由读写」；B. 完全禁止模型写卡，仅靠用户与 DistillService；C. 受控写：允许新增/更新 `项目/`、`偏好与约定/`、`坑与教训/` 卡片，不改不删 `对话沉淀/` 与旧沉淀，写前核对源码/文档、重大改写先问用户；知识体检同时给出应用内入口。体检实现可选复用脚本子进程或把扫描逻辑迁 TS。
+- **决定**：选 C。`src/identity.ts` 的 `host.context.knowledge` 改写为受控写规则（保持 ≤210 字与合计 ≤640 字守卫）；`src/knowledge-health.ts` spawn `scripts/knowledge-health.mjs --json`（规则与备份行为单源，10 分钟超时），新增 WS `knowledge.health {apply?}` 与侧栏「知识库」状态行「知识体检」按钮 + 报告面板：默认干跑只展示历史快照/活卡片命中与建议修改，用户点「确认写回」并二次确认后才 `apply:true`（脚本先备份到 `vault/.knowledge-health-backups/`，网关随后增量重建索引）。12 篇旧沉淀保持已标注横幅的快照现状，不改写正文。
+- **代价与边界**：受控写仍是提示层约束（用户空间最终受 `permissionMode` 与用户指挥），不是文件系统沙箱；活卡片的模型改写仅在本机模型可用时给出，不可用时报告降级为确定性命中与警告；`knowledge.health` 复用同步 WS 请求，扫描/起草耗时受本机模型影响（前端显示忙碌态）；历史沉淀只加幂等横幅，不声称自动重写旧快照。
+- **证据**：`src/identity.ts`、`src/knowledge-health.ts`、`src/server.ts`、`src/protocol.ts`、`web/index.html`、`test/features/host-prompt.test.ts`、`test/knowledge-health.test.ts`、`test/web-ui.test.ts`、`test/gateway.test.ts`、`docs/MAP.md` §5/§8/§9/§11/§14。
+
+## D32 知识库信任开关：模型主动参考但保留不盲从（2026-12-25）
+
+> **状态：部分修订**（2026-12-25 用户采纳智灵自查建议后由 [D33](#d33-知识库治理评测门禁召回排除沉淀固定信任规则与开关收口2026-12-25) 撤掉 `knowledgeTrust` 开关，信任/不盲从规则改为固定注入；开关部分不再成立，其余背景与边界仍有效）
+
+- **背景**：`host.context.knowledge` 自 dev.17/dev.22 只告诉模型库位置、可写卡边界与沉淀时效；模型没有明确授权「先按卡片行动」，也没被提醒卡片可作为可信起点，导致每次都要重新翻源码/文档，增加信任阻力。同时知识库 `知识库索引.md` 仍写旧名「问历史」、未说明卡片与沉淀的优先级、部分卡片细节易过期。
+- **备选**：A. 默认注入信任提示（改变所有用户的默认行为与提示词长度）；B. 只优化知识库内容、不改提示词；C. 增加显式开关 `knowledgeTrust`：默认关保持原提示不变；开启后在既有 `host.context.knowledge` 槽追加「把索引与卡片当可靠工作记忆、可先据此行动；但不盲从：与源码/文档/用户指令冲突时以实测为准并指出，对话沉淀仅作旧快照不作行动依据」，同时清理索引旧名/补信任边界。
+- **决定**：选 C。默认关闭；`knowledgeTrust` 为布尔配置；`knowledge.configure {trust}` 切换时运行中会话返回 `session_busy`，否则写回并回收空闲上游，让下一次提问重新生成宿主提示词；不新增 `host.*` 槽位键（避免改智序 `PROMPT_OWNERSHIP` 白名单与重建 runtime），关闭时知识块仍受 ≤210 字默认守卫，开启时知识块 ≤300 字；知识库索引与两张项目卡片同步去除「问历史」旧名并补信任/边界章节。
+- **代价与边界**：信任是提示层约定，不是强制约束；卡片仍有写时快照/易变事实风险，因此「不盲从」明确以源码/文档/实测/当前用户指令为准；`对话沉淀/` 不因开关变为可信行动依据；切换会使空闲会话上游重建（运行中会话需等本轮结束）。
+- **证据**：`src/config.ts`、`src/identity.ts`、`src/protocol.ts`、`src/server.ts`、`web/index.html`、`test/zhixu-ext.test.ts`、`test/distill.test.ts`、`test/web-ui.test.ts`、`docs/MAP.md` §4/§8/§9/§11/§14；vault `知识库索引.md`、`项目/智序之灵本机布局.md`、`项目/智序之灵-源码理解.md`。
+
+## D33 知识库治理：评测门禁、召回排除沉淀、固定信任规则与开关收口（2026-12-25）
+
+> **状态：生效**（截至 2026-12-25）
+
+- **背景**：智灵在 23:10 自查中指出两类结构性问题（用户同意“倾力而为”全面整改）：① 知识库缺少质量评测，检索权重/阈值/兜底层层叠加；`对话沉淀` 在排名阶段参与、送云前才过滤，可能挤名额；接地闸门窗口不一致（ask top10 / 关键词 top6 / 语义救场 top3）且引导文案硬编码示例词；`knowledgeTrust`、`kb-ask-distilled`、`selfJudge`、手写本机模型 tag 等把设计/技术债包装成用户开关。② 数据层没提供卡片新鲜度/来源信号，只靠提示词让模型“信但别盲从”。
+- **决定**：
+  1. 新增 `fixtures/knowledge-eval/`（13 篇卡片 + 2 会话、34 条 golden 问题）与 `test/knowledge-eval.test.ts`：`recall@1 ≥75%` 且全部命中 top3，后续改检索必须先过此门禁。
+  2. `KnowledgeSearchOptions.excludeDistilled` 在召回/打分阶段排除沉淀，`knowledge.ask` 默认启用；仅沉淀命中用 probe 返回 `distilled_only`（零云调用）；`knowledge.search` 仍展示沉淀卡。排序权重改为精选卡片+1.6/沉淀+0.6 > user+1.2 > assistant+1.0 > tool−1.2。
+  3. `GROUNDING_TOP_N=6` 统一关键词覆盖率与语义救场窗口（`SEMANTIC_GROUNDING_TOP_N` 同值）；删掉 `knowledgeBoundaryGuidance` 硬编码示例词与失效文案；`answerKnowledge` 提示新增卡片/旧沉淀优先级规则。
+  4. 信任/不盲从固定写入 `host.context.knowledge`（不再有 `knowledgeTrust` 开关）；活卡片 frontmatter 约定 `verified: YYYY-MM-DD`，`knowledge-health.mjs` 增 `card-verified-missing`/`card-verified-stale(>180天)` 规则；vault 5 张卡片补齐 verified。
+  5. 开关收口：撤 `kb-trust` 与 `kb-ask-distilled` UI（后者留 config 高级项）；`self-judge` 撤设置页 UI 与 `web/features/self-judge.js`（保留 config/实验 API）；本机模型 tag 加 datalist 由 `knowledge.status.localModels` 自动探测；`knowledgeEmbeddings.enabled`/`identity`/`locationContext` 保持 config-only；预算守卫调到知识库≤320/合计≤720 并记录理由。
+- **代价与边界**：golden 集为合成小库，真实用户库需后续补真实问题；BM25 手写常数未全面替换，先受评测门禁约束；暴力向量扫表在当前 ~2500 片段规模保留，上万再考虑 ANN；`knowledge.ts` 暂未拆分；`selfJudge` 配置仍可手工开启但不进 UI；`kb-ask-distilled` 若手动设 true 仍会让沉淀参与检索，属高级自担。
+- **证据**：`fixtures/knowledge-eval/`、`test/knowledge-eval.test.ts`、`src/knowledge.ts`、`src/identity.ts`、`src/server.ts`、`src/config.ts`、`src/features/self-judge/index.ts`、`scripts/knowledge-health.mjs`、`web/index.html`、`test/knowledge.test.ts`、`test/distill.test.ts`、`test/knowledge-health.test.ts`、`test/web-ui.test.ts`、`test/features/web-ui-features.test.ts`、`test/features/host-prompt.test.ts`、`docs/MAP.md` §2/§4/§5/§8/§9/§11/§14/§16；验证 `npm test` 239/239、真机 WS 与知识库体检。
+
+## D34 位置不占侧栏标签：默认静默系统定位（2026-12-25）
+
+> **状态：生效**（截至 2026-12-25）
+
+- **背景**：用户建议「位置不单独占一个标签栏，改为默认获取系统定位」。位置既是上下文来源又带一整套页面（搜索/地图/手动覆盖），让侧栏多出一个低频标签；而默认行为本就可以自动系统定位。
+- **决定**：删除侧栏「位置」标签/pane、地点搜索与地图预览 UI 及 `web/features/location.css`；`web/features/location.js` 只在 `hello.locationEnabled === true` 时静默调用一次 `location.detect`（失败不打扰，保留上次位置）。后端 `location.*`/`map.*`/`/map/static`/`amap.com` 白名单与 `location`/`locationContext` 配置保留（API 可用，前端无入口）；`[位置上下文]` 文案改为「位置默认由系统定位自动获取；用户可在 config 控制」。
+- **代价与边界**：前端不再提供手动/搜索改位置入口（需手工调用 WS 或改配置才能覆盖）；定位失败静默，位置上下文按无位置处理；系统定位仅应用启动（页面 hello）触发一次，不实时追踪。
+- **证据**：`web/features/location.js`、`src/features/location/index.ts`、`test/features/web-ui-features.test.ts`、`test/features/location.test.ts`、`docs/MAP.md` §4/§5/§9/§14/§16；验证 `npm test` 239/239、真机安装版启动无位置标签且自动定位写盘。
+
+## D35 系统提示词瘦身：只压缩重复表述，保留发现性语义（2026-12-26）
+
+> **状态：生效**（截至 2026-12-26）
+
+- **背景**：用户原则“提示词越少越好、无必要不加；多一点提示词都是对模型的束缚，有些模型已经不需要被教得很多”。实测 dev.25 系统提示固定段 1792 字（92/59/233/834/574），其中能力指针 834 字、宿主三槽合计 574 字含明显重复与示例清单；工具 schema 11662 字符为另一大头。
+- **备选**：把能力指针压成纯包名列表（最短，但先验评测 `repo-overview × smart` 0/3）；或只保留短标签（`repo-survey 仓库概览` 仍 0/1，模型退回 pwsh 递归列举）；或整段删掉宿主知识库/位置说明（会丢失受控写卡与不可改边界）。
+- **决定**：
+  1. 能力入口指针压缩为 `use_capability` 一行用法 + 每包关键短语义 + 权限边界（834→264 字）；`repo-survey` 保留「仓库规模统计（文件/LOC/测试/提交）」作为发现性成本，真机评测 1/1 PASS。
+  2. 智灵宿主三槽同步压缩：身份卡 260→152 字（去掉模型示例清单与重复声明）、知识库块 312→236 字（实机含路径；归一化约 221 字，保留受控写卡与固定信任规则）、位置块 165→150 字（归一化 142 字）；宿主块合计 574→390 字。守卫收紧为身份≤160 / 知识库≤230 / 位置≤145 / 合计≤520，只降不升。
+  3. 工具 schema 本轮不动，另行审计；其他固定段（智序身份 92、deployment 前缀 59、信任策略 233）保留。
+- **代价与边界**：能力指针不再列出完整触发词/长摘要/索引绝对路径，发现性依赖每包一行短语义；过短标签已证明会回退，若后续评测发现其他包漏用，只在对应包补最小关键词而不恢复长摘要。宿主位置块实机长度受真实地址/精度影响略高于固定样例守卫（150 vs ≤145）。
+- **证据**：`zhixu-harness` commit `271487bb`（`zhixu/capabilities/src/index.ts`、`zhixu/DECISIONS.md` #31、`ZHIXU.md`）；`src/identity.ts`、`src/features/location/index.ts`、`test/features/host-prompt.test.ts`、`test/zhixu-ext.test.ts`、`test/config.test.ts`；实机新会话日志（system 5 段 1038 字、tools 12 个 11662 字符、首轮 usage `inputTokens 193 + cacheRead 3840` vs dev.25 `227 + 4224`）；`smoke-real-paths.mjs` 9 步 ALL PASS；`npm test` 239/239。
+
+## D36 单仓全量公开与 v1.0.0 基线（2026-12-26）
+
+> **状态：生效**（截至 2026-12-26）
+
+- **背景**：此前采用内测版 / 公开版双仓，公开版由 `scripts/build-public.mjs` 按目录裁剪生成，不含位置与地图、自判开关、影子策略、智者等内测能力，`release/public/` 另维护一套对外文案。定版时确认双仓带来三份文档、两套构建与「同号子集」关系，公开内容长期落后于实现。
+- **备选**：A. 维持双仓裁剪；B. 只开一个仓但继续隐藏内测能力（用配置默认关代替目录裁剪）；C. 单仓全量开源，内测能力一并公开，实验特性用默认关闭与文档标注管理。
+- **决定**：选 C。删除旧 `zhixu-ling` 仓并同名重建为唯一公开仓，历史清空，当前完整功能作为新的第一版 `v1.0.0`；智序自有层源码 `zhixu/` 与预构建 runtime（`vendor/zhixu-runtime-271487bb.tar.gz`）同仓入库；`release/public/` 与 `scripts/build-public.mjs` 移除；`npm run setup` 从只校验上游改为解压 runtime、重建目录链接并生成配置，实现 clone 后一条命令可用；分发以 NSIS 安装包为主、clone 为辅。四个实验特性中，位置与地图与自判开关默认关闭，智者由前端开关控制，影子策略无配置开关、随特性自动加载。
+- **代价与边界**：公开即不可撤回，清理（个人卡片、本机路径、dev 版本号口径）必须在推送前完成并核验；影子策略没有开关，公开用户的数据目录会多出 `policy-shadow.json` / `policy-shadow.jsonl` 统计文件；runtime 压缩包让仓库体积到 60 MB 量级（排除 `.ts`/`.map`/`.pdb` 的预构建产物）；`zhixu/` 源码与 `vendor/` 制品需保持对应关系，改源码要自行重新构建并替换。
+- **证据**：`README.md`、`CHANGELOG.md`、`docs/OPERATIONS.md` §6.0、`docs/MAP.md` 元信息块与 §16、`config.example.json`、`scripts/setup.mjs`、`vendor/`；定版前的完整历史归档在交付目录 `zhixu-ling-v1.0.0-基线归档-REV-A`。

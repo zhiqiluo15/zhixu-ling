@@ -1,0 +1,35 @@
+{
+  "name": "zhixu-ling",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "智序之灵 — 本机桌面壳 + 网关，通过 ACP 驱动智序（zhixu）会话",
+  "license": "MIT",
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node scripts/run-tests.mjs",
+    "test:web": "node --test test/web-ui.test.ts",
+    "setup": "node scripts/setup.mjs",
+    "setup:check": "node scripts/setup.mjs --check",
+    "smoke": "node --test test/gateway.test.ts",
+    "smoke:paths": "node scripts/smoke-real-paths.mjs",
+    "check:diff": "node scripts/diff-review.mjs",
+    "desktop": "cargo run --manifest-path desktop/src-tauri/Cargo.toml",
+    "desktop:build": "cargo build --release --manifest-path desktop/src-tauri/Cargo.toml",
+    "package": "node scripts/build-installer.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/jsdom": "^30.0.0",
+    "@types/node": "^24.19.5",
+    "@types/ws": "^8.18.2",
+    "jsdom": "^31.3.0",
+    "typescript": "^7.1.2"
+  }
+}
