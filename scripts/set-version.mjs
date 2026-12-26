@@ -140,4 +140,4 @@ for (const { rel, value } of after) {
   }
 }
 console.log(`[version] ok: ${FILES.length} 个文件已同步到 ${target}`)
-console.log('[version] 提醒：updates.json 的 version / releasePage 与 CHANGELOG.md 需在发版时人工更新。')
+console.log('[version] 提醒：updates.json 与 CHANGELOG.md 的新版本段落由 node scripts/release.mjs --version <版本> 生成。')
