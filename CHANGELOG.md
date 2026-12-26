@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### 渲染与性能
+
+- 流式渲染优化：`onSessionEvent` 对 `text`/`thought` 增量改为 rAF + 最小间隔 64ms 合并渲染（`scheduleTranscriptRender`/`flushTranscriptRender`），期间不再逐个增量重建侧栏、头部徽标与审批弹窗；`turn_end`/`status`/`config`/工具调用/审批/错误等结构事件仍同步 flush；`loadSession()` 取消待执行的流式渲染；`renderTurnDots()` 仅在轮次签名变化时重算高亮点。实测 REV-A 基线 1000 增量突发：UI 墙钟 11.98s → 约 0.21s，主线程 Task 11.9s → 0.09s，Layout 10.3s → 0.04s，帧 p95 115ms → 12ms（详见 `E:\ai产物\智灵性能基线-流式渲染优化-REV-B`）；`web-ui.test.ts` 新增流式合并回归用例（262→263）。
+
 ### 性能基线
 
 - 新增 `scripts/perf-baseline.mjs`：在隔离用户根与合成夹具上用真实安装版 WebView2 CDP 采集启动、长会话加载（1000 事件可见窗口）、500 项文件树、设置弹窗、流式渲染、WS/knowledge 延迟与进程内存基线；`support/fake-acp.mjs` 增 `STREAM:<n>` 关键字（一次 prompt 向同一条消息突发 n 个文本增量）供流式压测（MAP 已同步）。

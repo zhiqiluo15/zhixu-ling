@@ -2517,6 +2517,7 @@
   }
 
   async function loadSession(id) {
+    cancelScheduledTranscriptRender();
     try {
       const data = await request('session.load', { sessionId: id });
       state.currentId = id;
@@ -2573,16 +2574,18 @@
   }
 
   function onSessionEvent(msg) {
+    const event = msg.event;
+    const streaming = STREAM_RENDER_EVENTS.has(event.type);
     const summary = state.sessions.find(s => s.id === msg.sessionId);
     if (summary) {
       summary.updatedAt = msg.ts;
-      if (msg.event.type === 'status') summary.status = msg.event.status;
-      renderSessions();
+      if (event.type === 'status') summary.status = event.status;
+      // Stream deltas do not change the visible sidebar fields; skip the full sidebar rebuild per token.
+      if (!streaming) renderSessions();
     }
     if (!state.current || state.current.id !== msg.sessionId) return;
     const cur = state.current;
-    cur.events.push({ seq: msg.seq, ts: msg.ts, event: msg.event });
-    const event = msg.event;
+    cur.events.push({ seq: msg.seq, ts: msg.ts, event });
     if (event.type === 'config') cur.configOptions = event.configOptions;
     if (event.type === 'usage') cur.usage = event;
     if (event.type === 'approval_request') cur.pendingApprovals.set(event.requestId, event);
@@ -2597,8 +2600,14 @@
       state.running = event.status === 'running';
       cur.closed = event.status === 'closed';
     }
+    if (streaming) {
+      // Text/thought deltas do not change the header badges, approval modal or sidebar; coalesce the transcript
+      // render so a burst of deltas never re-parses/relayouts the whole transcript once per token.
+      scheduleTranscriptRender();
+      return;
+    }
     renderHeader();
-    renderTranscript();
+    flushTranscriptRender();
     updateApprovalModal();
     if (event.type === 'turn_end' || (event.type === 'status' && event.status !== 'running')) {
       refreshSessions();
@@ -3413,6 +3422,53 @@
   let activeTurnIndex = -1;
   const turnFlashTimers = new WeakMap();
 
+  // Text/thought deltas arrive as one WS event per chunk. Rendering the whole transcript synchronously on every
+  // delta makes long streams O(n²) in layout work (see perf baseline: 1000 chunks ≈ 12s of main-thread layout).
+  // Coalesce streaming transcript renders to one per frame with a minimum interval; structural events still flush
+  // immediately so the final state of a turn is always rendered synchronously.
+  const STREAM_RENDER_EVENTS = new Set(['text', 'thought']);
+  const STREAM_RENDER_MIN_INTERVAL_MS = 64;
+  let streamRenderQueued = false;
+  let streamRenderTimer = 0;
+  let streamRenderFrame = 0;
+  let lastStreamRenderAt = 0;
+
+  function cancelScheduledTranscriptRender() {
+    streamRenderQueued = false;
+    if (streamRenderTimer) {
+      clearTimeout(streamRenderTimer);
+      streamRenderTimer = 0;
+    }
+    if (streamRenderFrame) {
+      cancelAnimationFrame(streamRenderFrame);
+      streamRenderFrame = 0;
+    }
+  }
+
+  function scheduleTranscriptRender() {
+    if (streamRenderQueued) return;
+    streamRenderQueued = true;
+    const delay = Math.max(0, STREAM_RENDER_MIN_INTERVAL_MS - (performance.now() - lastStreamRenderAt));
+    const paint = () => {
+      streamRenderTimer = 0;
+      streamRenderFrame = requestAnimationFrame(() => {
+        streamRenderFrame = 0;
+        if (!streamRenderQueued) return;
+        streamRenderQueued = false;
+        lastStreamRenderAt = performance.now();
+        renderTranscript();
+      });
+    };
+    if (delay > 0) streamRenderTimer = setTimeout(paint, delay);
+    else paint();
+  }
+
+  function flushTranscriptRender() {
+    cancelScheduledTranscriptRender();
+    lastStreamRenderAt = performance.now();
+    renderTranscript();
+  }
+
   /** Start timestamp of the currently open turn, or null when the last turn already ended. */
   function openTurnStartTs(events, trimmed) {
     for (let i = events.length - 1; i >= 0; i--) {
@@ -3721,8 +3777,8 @@
       rail.classList.toggle('very-dense', turns.length > 50);
       rail.hidden = turns.length === 0;
       activeTurnIndex = -1;
+      updateTurnDotsActive();
     }
-    updateTurnDotsActive();
   }
 
   function flashTurnNode(node) {

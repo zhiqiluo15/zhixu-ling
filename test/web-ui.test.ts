@@ -1454,6 +1454,39 @@ test('assistant replies have a copy button and streaming re-renders keep earlier
   }
 })
 
+test('streaming text deltas are coalesced instead of re-rendering the transcript per chunk', async () => {
+  const env = await startGateway()
+  const page = await openPage(env)
+  const { window } = page
+  try {
+    await waitFor(() => byId(window, 'conn-dot').classList.contains('online'), 'gateway websocket connected')
+    byId<HTMLInputElement>(window, 'workspace-input').value = env.workspace
+    byId<HTMLButtonElement>(window, 'create-btn').click()
+    await waitFor(() => byId(window, 'session-title').textContent !== '未选择会话', 'new session selected')
+
+    const transcript = byId(window, 'transcript')
+    let assistantInserts = 0
+    const observer = new window.MutationObserver(records => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (node instanceof window.HTMLElement && node.matches('.msg.assistant')) assistantInserts += 1
+        }
+      }
+    })
+    observer.observe(transcript, { childList: true })
+    byId<HTMLTextAreaElement>(window, 'prompt-input').value = 'STREAM:80'
+    byId<HTMLButtonElement>(window, 'send-btn').click()
+    await waitFor(() => (transcript.textContent || '').includes('基线流式段 79：'), 'streamed chunks rendered', 15_000)
+    await new Promise(resolve => setTimeout(resolve, 120))
+    observer.disconnect()
+    assert.ok(assistantInserts >= 1, 'assistant reply is rendered')
+    assert.ok(assistantInserts <= 20, `streaming deltas should be coalesced (got ${assistantInserts} assistant inserts for 80 chunks)`)
+  } finally {
+    page.close()
+    await env.cleanup()
+  }
+})
+
 test('turn dots jump between Q&A turns and follow the scrolled-to turn', async () => {
   const env = await startGateway()
   const page = await openPage(env)
