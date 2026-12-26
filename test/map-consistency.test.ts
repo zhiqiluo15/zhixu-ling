@@ -36,8 +36,22 @@ function basenames(files: readonly string[]): string[] {
   return files.map(file => file.split('/').pop() as string)
 }
 
-function missingFromMap(names: readonly string[]): string[] {
-  return [...new Set(names)].filter(name => !MAP.includes(name)).sort()
+/** Top-level `## N.` section text from docs/MAP.md, so checks assert section ownership rather than any mention anywhere. */
+function section(number: number): string {
+  const start = MAP.search(new RegExp(`^## ${number}\\.`, 'm'))
+  assert.ok(start >= 0, `docs/MAP.md 缺少 §${number}`)
+  const rest = MAP.slice(start)
+  const next = rest.slice(1).search(/^## \d+\./m)
+  return next >= 0 ? rest.slice(0, next + 1) : rest
+}
+
+/** Only markdown table rows of a section (used for §4 so a key mentioned only in prose does not count as registered). */
+function tableRows(sectionText: string): string {
+  return sectionText.split(/\r?\n/).filter(line => line.startsWith('|')).join('\n')
+}
+
+function missingFrom(text: string, names: readonly string[]): string[] {
+  return [...new Set(names)].filter(name => !text.includes(name)).sort()
 }
 
 function inventoryTest(name: string, body: () => void): void {
@@ -58,33 +72,39 @@ test('MAP relative links resolve to files in this tree', () => {
   assert.deepEqual([...new Set(missing)].sort(), [], 'docs/MAP.md 中以下相对链接目标不存在')
 })
 
-inventoryTest('MAP documents every source module (core + features)', () => {
+inventoryTest('MAP §8 documents every source module (core + features) and desktop file', () => {
   const core = readdirSync(join(ROOT, 'src'), { withFileTypes: true })
     .filter(entry => entry.isFile() && entry.name.endsWith('.ts'))
     .map(entry => entry.name)
   const featureFiles = basenames(walk('src/features', rel => rel.endsWith('.ts')))
+  const desktop = basenames(walk('desktop', rel => /\.(rs|ps1)$/.test(rel)))
   assert.deepEqual(
-    missingFromMap([...core, ...featureFiles]),
+    missingFrom(section(8), [...core, ...featureFiles, ...desktop]),
     [],
-    '以下 src 模块未在 docs/MAP.md 登记（核心 §8 模块表 / 特性 §16）',
+    '以下 src 模块 / 桌面文件未在 docs/MAP.md §8 登记',
   )
 })
 
-inventoryTest('MAP documents every test, script, web feature and desktop file', () => {
-  const names = [
-    ...basenames(walk('test', rel => rel.endsWith('.test.ts'))),
-    ...basenames(walk('scripts', rel => /\.(mjs|ps1)$/.test(rel))),
-    ...basenames(walk('web/features', rel => /\.(js|css)$/.test(rel))),
-    ...basenames(walk('desktop', rel => /\.(rs|ps1)$/.test(rel))),
-  ]
-  assert.deepEqual(
-    missingFromMap(names),
-    [],
-    '以下文件未在 docs/MAP.md 登记（测试 §14 / 脚本 §5 / 前端与桌面 §8/§9）',
-  )
+inventoryTest('MAP §14 tests, §5 scripts, §9 web features and npm scripts are documented in their sections', () => {
+  const tests = basenames(walk('test', rel => rel.endsWith('.test.ts')))
+  assert.deepEqual(missingFrom(section(14), tests), [], '以下测试文件未在 docs/MAP.md §14 登记')
+
+  const scripts = basenames(walk('scripts', rel => /\.(mjs|ps1)$/.test(rel)))
+  assert.deepEqual(missingFrom(section(5), scripts), [], '以下 scripts 未在 docs/MAP.md §5 登记')
+
+  const webFeatures = basenames(walk('web/features', rel => /\.(js|css)$/.test(rel)))
+  assert.deepEqual(missingFrom(section(9), webFeatures), [], '以下 web/features 文件未在 docs/MAP.md §9 登记')
+
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }
+  const npmDocs = section(3) + section(5) + section(14)
+  const missingScripts = Object.keys(pkg.scripts ?? {})
+    .filter(name => !npmDocs.includes(`npm run ${name}`) && !npmDocs.includes(`npm ${name}`))
+    .sort()
+  assert.deepEqual(missingScripts, [], '以下 npm scripts 未在 docs/MAP.md §3/§5/§14 登记')
 })
 
-inventoryTest('MAP documents every WS/HTTP protocol entry', () => {
+inventoryTest('MAP §11 documents every WS/HTTP protocol entry', () => {
+  const s11 = section(11)
   const protocol = readFileSync(join(ROOT, 'src', 'protocol.ts'), 'utf8')
   const start = protocol.indexOf('export type ClientMessage')
   const end = protocol.indexOf('export type NormalizedEvent')
@@ -98,13 +118,14 @@ inventoryTest('MAP documents every WS/HTTP protocol entry', () => {
     ...[...server.matchAll(/url\.pathname\.startsWith\('([^']+)'\)/g)].map(match => match[1]),
     ...features.flatMap(feature => (feature.gateway?.http ?? []).map(route => route.path)),
   ]
-  const missing = [...new Set([...coreMethods, ...featureMethods, ...routes])]
-    .filter(name => !MAP.includes(name))
-    .sort()
-  assert.deepEqual(missing, [], '以下 WS 方法/HTTP 路由未在 docs/MAP.md 登记（§6.1/§8，特性见 §16）')
+  assert.deepEqual(
+    missingFrom(s11, [...coreMethods, ...featureMethods, ...routes]),
+    [],
+    '以下 WS 方法/HTTP 路由未在 docs/MAP.md §11 登记',
+  )
 })
 
-inventoryTest('MAP documents every config key (core + features)', () => {
+inventoryTest('MAP §4 config table documents every config key (core + features)', () => {
   const config = readFileSync(join(ROOT, 'src', 'config.ts'), 'utf8')
   const start = config.indexOf('const CONFIG_KEYS = new Set([')
   const end = config.indexOf('])', start)
@@ -112,8 +133,8 @@ inventoryTest('MAP documents every config key (core + features)', () => {
   const coreKeys = [...config.slice(start, end).matchAll(/'([A-Za-z0-9_]+)'/g)].map(match => match[1])
   const featureKeys = features.flatMap(feature => [...(feature.config?.keys ?? [])])
   assert.deepEqual(
-    missingFromMap([...coreKeys, ...featureKeys]),
+    missingFrom(tableRows(section(4)), [...coreKeys, ...featureKeys]),
     [],
-    '以下配置键未在 docs/MAP.md §4 登记',
+    '以下配置键未在 docs/MAP.md §4 配置表登记',
   )
 })

@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### 测试与门禁
+
+- `test/map-consistency.test.ts` 升级为按章节校验：配置键必须在 §4 表格行、`ClientMessage`/特性 `wsHandlers`/HTTP 路由必须在 §11、模块与桌面文件在 §8、脚本在 §5、特性前端在 §9、测试与 npm scripts 在 §14/§3/§5 登记（MAP 已同步）。
+- 新增 `test/packaging-scripts.test.ts`：夹具仓库冒烟覆盖 `set-version.mjs`（五文件同步、`--check` 漂移、非法参数）、`release.mjs`（`--dry-run` 不落盘、拒绝 `--publish --dry-run`、脏树/版本不符/标签已存在拒绝、正式提交 + 附注标签）、`assemble-stage.mjs`（夹具组装、SHA-256 匹配与不匹配、非空目标 `--force`、禁入文件拦截、清单生成）；测试 257→262。
+
 ### 发布工程化
 
 - `scripts/set-version.mjs`：一条命令同步 6 个文件 7 处版本号（`--check` 只校验）。
@@ -16,6 +21,7 @@
 
 ### 文档
 
+- MAP §13 注明界面显示名 `DeepSeek-V4.1-Flash` 对应配置/API id `deepseek-flash`（2026-12-26 核验 DeepSeek `/models`，非独立计费模型）。
 - 新增 `NOTICE.md` 归属与声明；README 补充与 DSH 的关系和商标边界。
 - README 新增「界面速览」（走查 GIF、冷暖主题、审批弹窗、状态轨），下载链接改为 `releases/latest`。
 - 完成 MAP↔代码全量快审并修正 5 处 stale；对齐 v1.0.0 唯一基线口径。
