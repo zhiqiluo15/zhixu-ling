@@ -32,23 +32,62 @@ function fail(message) {
 }
 
 const out = resolve(arg('--out'))
-const nodeDist = resolve(arg('--node'))
 const force = process.argv.includes('--force')
 const exe = resolve(arg('--exe', join(root, 'desktop', 'src-tauri', 'target', 'release', 'zhixu-ling.exe')))
+const vendorDir = join(root, 'vendor')
 
-if (!out) fail('usage: node scripts/assemble-stage.mjs --out <dir> --node <node-dist-dir> [--exe <path>] [--runtime <tar.gz>] [--force]')
+/**
+ * runtime/node/ 不在仓库内。按顺序找 Node 发行包：
+ * --node → ZHIXU_LING_NODE_DIST → 已安装实例（ZHIXU_LING_INSTALL_DIR 或注册表
+ * HKCU\Software\ZhixuLing 的 InstallDir）→ vendor 下以 node-v 开头的目录。
+ */
+function discoverNodeDist() {
+  const explicit = arg('--node')
+  if (explicit) return resolve(explicit)
+
+  const fromEnv = process.env.ZHIXU_LING_NODE_DIST
+  if (fromEnv && existsSync(join(fromEnv, 'node.exe'))) return resolve(fromEnv)
+
+  const installDirs = []
+  if (process.env.ZHIXU_LING_INSTALL_DIR) installDirs.push(process.env.ZHIXU_LING_INSTALL_DIR)
+  if (process.platform === 'win32') {
+    const query = spawnSync('reg', ['query', 'HKCU\\Software\\ZhixuLing', '/v', 'InstallDir'], { encoding: 'utf8' })
+    const match = query.status === 0 ? query.stdout.match(/InstallDir\s+REG_SZ\s+(.+)/) : null
+    if (match) installDirs.push(match[1].trim())
+  }
+  for (const dir of installDirs) {
+    const candidate = join(dir, 'runtime', 'node')
+    if (existsSync(join(candidate, 'node.exe'))) return resolve(candidate)
+  }
+
+  if (existsSync(vendorDir)) {
+    for (const entry of readdirSync(vendorDir)) {
+      if (!/^node-v/.test(entry)) continue
+      const candidate = join(vendorDir, entry)
+      if (existsSync(join(candidate, 'node.exe'))) return resolve(candidate)
+    }
+  }
+  return ''
+}
+
+if (!out) {
+  fail('usage: node scripts/assemble-stage.mjs --out <dir> [--node <node-dist-dir>] [--exe <path>] [--runtime <tar.gz>] [--force]')
+}
+
+const nodeDist = discoverNodeDist()
 if (!nodeDist) {
   fail(
-    '缺少 --node <node-dist-dir>：runtime/node/ 不在仓库内，需传入 Node v24.22.3 win-x64 发行包目录（含 node.exe 与 LICENSE）。\n' +
-      '        可从已发布安装包的 <安装根>\\runtime\\node 或官方 zip 解压目录取。',
+    '未找到 Node 发行包：runtime/node/ 不在仓库内。\n' +
+      '        已依次尝试 --node、ZHIXU_LING_NODE_DIST、已安装实例（ZHIXU_LING_INSTALL_DIR / 注册表 HKCU\\Software\\ZhixuLing 的 InstallDir 下的 runtime\\node）、vendor/node-v*/。\n' +
+      '        请用 --node <目录> 指定 Node v24.22.3 win-x64 发行包（含 node.exe 与 LICENSE）。',
   )
 }
 
 // ---- 源校验 ----
 if (!existsSync(exe)) fail(`未找到桌面壳 ${exe}；先运行 npm.cmd run desktop:build（或用 --exe 指定）。`)
-if (!existsSync(join(nodeDist, 'node.exe'))) fail(`--node 目录缺少 node.exe：${nodeDist}`)
+if (!existsSync(join(nodeDist, 'node.exe'))) fail(`Node 发行包目录缺少 node.exe：${nodeDist}`)
+console.log(`[stage] node dist: ${nodeDist}`)
 
-const vendorDir = join(root, 'vendor')
 const vendorTars = existsSync(vendorDir) ? readdirSync(vendorDir).filter(n => /^zhixu-runtime-.*\.tar\.gz$/.test(n)) : []
 const runtimeArg = arg('--runtime')
 const runtimeTar = runtimeArg ? resolve(runtimeArg) : vendorTars.length === 1 ? join(vendorDir, vendorTars[0]) : ''
