@@ -4,7 +4,21 @@
 
 ## [Unreleased]
 
-尚无变更。
+### 发布工程化
+
+- `scripts/set-version.mjs`：一条命令同步 6 个文件 7 处版本号（`--check` 只校验）。
+- `scripts/assemble-stage.mjs`：一条命令组装发布 stage 目录；NOTICE 等声明文件随 stage 与安装目录同步；目录包入口脚本收进仓库，stage 不再手工补文件。
+- `scripts/release.mjs`：版本一致性校验、从上一个 tag 生成 CHANGELOG 段落、更新 `updates.json`、提交并打 annotated tag；仅 `--publish` 才 push main/tag、创建 GitHub Release 并上传资产。Node 发行包改为自动发现。
+
+### 智序运行时
+
+- 物化上游补丁 `zhixu/upstream-baseline.patch`，runtime 重建不再依赖智序整树归档。
+
+### 文档
+
+- 新增 `NOTICE.md` 归属与声明；README 补充与 DSH 的关系和商标边界。
+- README 新增「界面速览」（走查 GIF、冷暖主题、审批弹窗、状态轨），下载链接改为 `releases/latest`。
+- 完成 MAP↔代码全量快审并修正 5 处 stale；对齐 v1.0.0 唯一基线口径。
 
 ## [1.0.0] - 2026-12-26
 
