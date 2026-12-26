@@ -611,17 +611,27 @@ try {
   result.startup.uiReadyAtMs = round(performance.now() - launchAt, 1)
   result.startup.uiReadyWaitMs = round(ready.elapsedMs, 1)
 
-  // Dismiss onboarding setup screen if it appeared (isolated root has no provider key).
-  const setupDismissed = await cdp.evaluate(`(() => {
-    const cancel = document.getElementById('setup-cancel')
-    const screen = document.getElementById('setup-screen')
-    if (cancel && screen && !screen.hidden) { cancel.click(); return true }
+  // Dismiss onboarding setup screen if it appeared (isolated root has no provider key). Wait briefly so a late
+  // credentials.status reply cannot re-open it after we clicked cancel.
+  const setupDismissed = await cdp.evaluate(`(async () => {
+    const deadline = performance.now() + 1500
+    while (performance.now() < deadline) {
+      const screen = document.getElementById('setup-screen')
+      if (screen && !screen.hidden) {
+        await new Promise(resolve => setTimeout(resolve, 150))
+        if (!screen.hidden) {
+          document.getElementById('setup-cancel')?.click()
+          return true
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
     return false
   })()`)
   result.startup.setupScreenAutoOpened = Boolean(setupDismissed)
   await waitFor(
     async () => cdp.evaluate(`document.getElementById('setup-screen')?.hidden === true`, { awaitPromise: false }),
-    3000,
+    2000,
     50,
   ).catch(() => null)
 
@@ -773,7 +783,7 @@ try {
             turnDots: document.querySelectorAll('#turn-dots .turn-dot').length,
           }
         })(),
-        trimmedNotice: document.getElementById('transcript-wrap')?.textContent?.includes('仅显示最近') || false,
+        trimmedNotice: (() => { const text = document.getElementById('transcript-wrap')?.textContent || ''; return text.includes('还有更早的消息未显示') || text.includes('仅显示最近') })(),
       }
     })()`)
 
