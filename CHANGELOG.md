@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### 性能基线
+
+- 新增 `scripts/perf-baseline.mjs`：在隔离用户根与合成夹具上用真实安装版 WebView2 CDP 采集启动、长会话加载（1000 事件可见窗口）、500 项文件树、设置弹窗、流式渲染、WS/knowledge 延迟与进程内存基线；`support/fake-acp.mjs` 增 `STREAM:<n>` 关键字（一次 prompt 向同一条消息突发 n 个文本增量）供流式压测（MAP 已同步）。
+
 ### 测试与门禁
 
 - `test/map-consistency.test.ts` 升级为按章节校验：配置键必须在 §4 表格行、`ClientMessage`/特性 `wsHandlers`/HTTP 路由必须在 §11、模块与桌面文件在 §8、脚本在 §5、特性前端在 §9、测试与 npm scripts 在 §14/§3/§5 登记（MAP 已同步）。

@@ -411,6 +411,23 @@ async function handlePrompt(id, params) {
       return
     }
 
+    if (command.includes('STREAM:')) {
+      // Performance baseline scenario: burst `count` text deltas into one assistant message.
+      const count = Math.max(1, Math.min(2000, Number(command.match(/STREAM:(\d+)/)?.[1] ?? 100)))
+      const messageId = 'msg_stream'
+      for (let i = 0; i < count; i++) {
+        notifyUpdate(sessionId, {
+          sessionUpdate: 'agent_message_chunk',
+          messageId,
+          content: { type: 'text', text: `基线流式段 ${i}：abcdefghijklmnopqrstuvwxyz0123456789 ` },
+        })
+      }
+      notifyUpdate(sessionId, { sessionUpdate: 'usage_update', used: 100, size: 1000 })
+      notifyUsage(sessionId, 256, 64, 0)
+      finish('end_turn')
+      return
+    }
+
     notifyUpdate(sessionId, {
       sessionUpdate: 'agent_thought_chunk',
       messageId: 'msg_thought',

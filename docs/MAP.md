@@ -25,6 +25,7 @@
 > - `1.3.0-dev.34`：对话区右侧新增消息点轨道 `#turn-dots`（每轮一问一答一个点，`data-preview` 提问摘要悬停气泡、点击平滑滚到该轮用户消息并闪烁高亮、scrollspy 滚动同步当前轮、>20/>50 轮自动压缩点距、空会话隐藏；轮次签名变化才重建）；`web-ui.test.ts` 新增 1 例（共 257）。§9/§14 已同步。
 > - 2026-12-26 二次快审（v1.0.0 后）：修正配置表（补 `exportDir` 行、合并重复 `dotenvPath`）、§9 设置/启动页多厂商 Key UI 与侧栏标签、§11 核心方法与错误码补全、§14/§15 旧公开树表述与计数、§2/§8 stale 等 26 处；`npm test` 复核 257/257。
 > - 2026-12-26 门禁加固与打包冒烟：`test/map-consistency.test.ts` 改为按章节校验（§4 配置表、§5 脚本、§8 模块/桌面、§9 特性前端、§11 协议方法/路由、§14 测试与 npm scripts）；新增 `test/packaging-scripts.test.ts` 覆盖 `set-version.mjs`/`release.mjs`/`assemble-stage.mjs`；测试 257→262；§13 注明界面显示名 `DeepSeek-V4.1-Flash` 对应 `deepseek-flash`。
+> - 2026-12-26 性能基线建档：新增 `scripts/perf-baseline.mjs`（隔离用户根 + 合成夹具 + fake ACP + WebView2 CDP 采集启动/长会话/文件树/设置弹窗/流式渲染/WS/knowledge 延迟/进程内存）、`support/fake-acp.mjs` 增 `STREAM:<n>` 流式压测关键字；基线报告 `E:\ai产物\智灵性能基线-当前基线-REV-A`（MAP §5/§14 已同步）。
 > - 维护触发：改动命中 AGENTS.md「交付」的 MAP 同步规则时同一提交更新对应章节并在 CHANGELOG 标注；运行时/价格/模型目录等易变事实疑点记 Obsidian `记忆/项目/智序之灵.md` 的「MAP 待校准线索」；版本定版时刷新本块的校准 commit、日期与测试基线。
 
 ## 1. 定位与边界
@@ -158,6 +159,7 @@
 - 质量门禁：`diff-review.mjs`（`1.3.0-dev.20`，`npm run check:diff` + CI 首步；扫描 diff 的疑似凭据/禁入路径，并要求行为/脚本改动同 diff 登记 `CHANGELOG.md`、结构增删登记 `docs/MAP.md`）。
 - 安装与同步：`sync-installed.ps1`（安装目录增量同步，`-NoBuild`/`-Restart`）、`close-installed.ps1`（关闭安装目录进程）、`install-local.ps1` / `uninstall-local.ps1`（本地目录包安装/卸载）、`post-install.ps1`（安装后迁移/收尾）、`install-manifest.mjs`（核心文件 sha256 清单 build/check）、`build-installer.mjs`（NSIS 安装包打包）、`assemble-stage.mjs`（发布目录组装：复制运行文件 + 解压 `vendor/zhixu-runtime-*.tar.gz` + 门禁校验 + 生成 `install-manifest.json`）、`set-version.mjs`（版本号同步 `package.json`/`package-lock.json`/`Cargo.toml`/`Cargo.lock`/`tauri.conf.json` 并回读校验，`--check` 只校验）、`release.mjs`（发版元数据：校验版本与工作树 → 从上一标签到 HEAD 生成 `CHANGELOG.md` 段落与 `updates.json` → 提交 + 本地附注标签；`--dry-run` 只预览，`--publish` 才推送并建 GitHub Release）。
 - 数据与备份：`backup-user-data.ps1`（用户根备份，含恢复码/凭据）、`backup-local-modifications.ps1`（升级前备份 DIY 核心文件）、`remove-user-data.ps1`（隔离删除用户数据）、`lib/sha256.ps1`（PS 5.1 下的 SHA256 辅助）。
+- 性能基线：`perf-baseline.mjs`（可重复性能基准：`--app-root` 指向已安装程序根，创建临时用户根并播种 1200 事件长会话/24 短会话/500 工作区文件/120 vault 笔记，启用 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=…` 后用 CDP 采集启动、长会话加载、文件树、设置弹窗、`STREAM:<n>` 流式渲染、WS 与 knowledge 延迟及进程内存；`--out` 输出 JSON，默认跑完清理临时目录；需要仓库 `support/fake-acp.mjs`，从仓库内运行）。
 - 知识维护：`knowledge-health.mjs`（知识体检：确定性规则扫 vault 过期候选（已退役 DSH 模块/`session.v4.jsonl.zstd`/旧上游描述/不存在的源码路径等）；dev.24 增 `card-verified-missing`/`card-verified-stale`（>180 天）规则，要求活卡片 frontmatter 带 `verified: YYYY-MM-DD` 作为数据层新鲜度信号；`对话沉淀/` 只插入幂等「历史快照提示」不改写正文；其余活卡片交本机 Ollama 模型起草定点 find/replace，默认干跑、`--apply` 确认后写回并备份到 `vault/.knowledge-health-backups/`；`--no-model` 仅确定性扫描；`1.3.0-dev.22` 起网关经 `src/knowledge-health.ts` spawn 本脚本并暴露 WS `knowledge.health`，规则与写前备份保持单源）。
 
 ### `raw.jsonl` 模式
@@ -449,7 +451,7 @@
 | `update-check.test.ts` | 版本比较（v 前缀/补零/prerelease）、未配置与关闭时零 fetch、解析新版本与发布页/说明、非法 JSON/缺少 version 报错 |
 | `gateway.test.ts`（共享；含 `helpers.ts`、`support/fake-acp.mjs`） | 假 ACP 全链路（不依赖内测特性）：安全（Origin/Host/首帧/坏 JSON/超大帧）、`/health` 的 `dataAcl`、session 生命周期与 replay、tool/config（含 `FAKE_ACP_LEGACY_MODEL=1` 时旧别名归一化）、审批 allow/reject/late/orphan（审批结论仍由人工/超时决定）、取消与并发拒绝、崩溃恢复、resume 失败冷启动摘要、idle 回收与竞态防护、权限 get/set 与旧会话权限同步（含日志损坏与 `version_unknown` → 冷启动 + note 的 fail-closed 分支）/recycle 竞态、raw 模式 off/errors/full、凭据保存、token 轮换、CSP/导航（含特性资源标签注入）、计费接口、输入校验、配置非法 rawLog、`ui.openExternal` 仅 github + 精确发布页、dev.22 `hello` 断言 `gatewayVersion` 取自 `resolveAppVersion()`/`upstreamVersion`/`modelAliases` 单源且无旧 `dshVersion`；位置/自判/影子策略的网关用例分别在 `test/features/` 对应文件 |
 
-- 假 ACP：`support/fake-acp.mjs`，通过环境变量 `FAKE_ACP_STATE` 持久会话、`FAKE_ACP_RESUME_FAIL_FILE` 触发 resume 失败、`FAKE_ACP_CLOSE_DELAY_MS` 模拟关闭延迟、`FAKE_ACP_START_DELAY_MS` 延迟 `initialize` 以复现启动并发竞态、`FAKE_ACP_LEGACY_MODEL=1` 模拟旧模型别名形态、`FAKE_ACP_NO_ZHIXU_EXT=1` 模拟未声明智序扩展协议的上游；prompt 关键字 `SLOW`、`CRASH`、`UNKNOWN`、`APPROVAL`、`APPROVAL_ORPHAN`、`APPROVAL_LATE`、`STDERR`、`ECHO`。`test/helpers.ts` 的 `startGateway()` 创建临时目录/工作区/配置，合并 `upstreamEnv` 覆盖。
+- 假 ACP：`support/fake-acp.mjs`，通过环境变量 `FAKE_ACP_STATE` 持久会话、`FAKE_ACP_RESUME_FAIL_FILE` 触发 resume 失败、`FAKE_ACP_CLOSE_DELAY_MS` 模拟关闭延迟、`FAKE_ACP_START_DELAY_MS` 延迟 `initialize` 以复现启动并发竞态、`FAKE_ACP_LEGACY_MODEL=1` 模拟旧模型别名形态、`FAKE_ACP_NO_ZHIXU_EXT=1` 模拟未声明智序扩展协议的上游；prompt 关键字 `SLOW`、`CRASH`、`UNKNOWN`、`APPROVAL`、`APPROVAL_ORPHAN`、`APPROVAL_LATE`、`STDERR`、`ECHO`、`STREAM:<n>`（向同一条助手消息突发 n 个 `agent_message_chunk`，上限 2000，性能基线用）。`test/helpers.ts` 的 `startGateway()` 创建临时目录/工作区/配置，合并 `upstreamEnv` 覆盖。
 - 真实智序冒烟 `scripts/smoke-real-paths.mjs` 9 步：基础 prompt+usage；审批 allow（校验 `tool_call` 先行、文件写入）；审批 reject（不写文件）；取消；并发 prompt 拒绝；断线重连回放；idle 回收 parked → resume；网关重启 + 坏 `upstreamSessionId` 冷启动摘要注入；权限切换 `danger-full-access` 后旧会话 resume 生效（无审批、写工作区外成功）。
 - 测试约定：单测不触真实 API；需要断言 raw 时传 `rawLog:'full'`；涉及上游 profile 的用临时 `dshHome`（测试用 `seedZhixuProfile` 预置智序 profile），fixtures 只读（复制后才改）；修改协议/事件需同时更新 `protocol.ts`、前端渲染分支、CHANGELOG 与相关测试。
 
