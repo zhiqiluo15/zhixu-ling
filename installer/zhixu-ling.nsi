@@ -120,8 +120,8 @@ Section "智序之灵" SecMain
   CreateDirectory "$PLUGINSDIR\lib"
 
   File "/oname=$INSTDIR\使用说明.txt" "${SOURCE_ROOT}\installer\使用说明.txt"
-  File "/oname=$INSTDIR\安装-智序之灵.cmd" "${STAGE_DIR}\安装-智序之灵.cmd"
-  File "/oname=$INSTDIR\卸载-智序之灵.cmd" "${STAGE_DIR}\卸载-智序之灵.cmd"
+  File "/oname=$INSTDIR\安装-智序之灵.cmd" "${SOURCE_ROOT}\installer\安装-智序之灵.cmd"
+  File "/oname=$INSTDIR\卸载-智序之灵.cmd" "${SOURCE_ROOT}\installer\卸载-智序之灵.cmd"
   File "/oname=$INSTDIR\install.ps1" "${SOURCE_ROOT}\scripts\install-local.ps1"
   File "/oname=$INSTDIR\uninstall.ps1" "${SOURCE_ROOT}\scripts\uninstall-local.ps1"
   File "/oname=$PLUGINSDIR\close-installed.ps1" "${SOURCE_ROOT}\scripts\close-installed.ps1"
@@ -264,6 +264,7 @@ Section "Uninstall" SecUninstall
   Delete "$INSTDIR\CHANGELOG.md"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\PRIVACY.md"
+  Delete "$INSTDIR\NOTICE.md"
   Delete "$INSTDIR\install.ps1"
   Delete "$INSTDIR\uninstall.ps1"
   Delete "$INSTDIR\安装-智序之灵.cmd"
