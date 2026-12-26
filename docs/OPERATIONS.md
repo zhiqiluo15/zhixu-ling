@@ -280,7 +280,7 @@ Register-ScheduledTask -TaskName 'ZhixuLing-UserBackup-Weekly' -Action $a -Trigg
 2. 行为变更已登记 `CHANGELOG.md`；README / `docs/` 同步；文档链接有效、最后核对日期已更新。
 3. 版本号统一：`package.json`、`package-lock.json`、`desktop/src-tauri/Cargo.toml`（及 `Cargo.lock`）、`desktop/src-tauri/tauri.conf.json`、`src/server.ts`、`src/acp-client.ts`。
 4. `git status` 确认暂存区无 `data/`、`config.json`、`credentials.env`、`.env`、真实密钥；本地提交并打/移动 `v0.9.x` 标签（推送远端需先确认）。
-5. 构建并重新组装发布目录到 `<发布输出目录>\智序之灵-v<版本>-<通道>-REV-<字母>`（自用版/正式版）：包含 `zhixu-ling.exe`、`src/`、`web/`、`docs/`、`scripts/`、`node_modules/ws`、`runtime/node/node.exe`（及许可文件）、`pricing.json`、`config.example.json`、README/CHANGELOG/LICENSE、旧目录包用的 `安装-智序之灵.cmd`/`卸载-智序之灵.cmd`/`install.ps1`/`uninstall.ps1`/`使用说明.txt`。`.ps1`、`.nsi` 与中文说明保持 UTF-8 BOM；`.cmd` 内容纯 ASCII；包内无 `config.json`/`data`/凭据/安装标记。组装后运行 `node scripts/install-manifest.mjs build "<发布目录>"` 生成 `install-manifest.json`（`sync-installed.ps1` 同步安装目录时也会自动重建）。
+5. 构建并重新组装发布目录到 `<发布输出目录>\智序之灵-v<版本>-<通道>-REV-<字母>`（自用版/正式版）：包含 `zhixu-ling.exe`、`src/`、`web/`、`docs/`、`scripts/`、`node_modules/ws`、`runtime/node/node.exe`（及许可文件）、`pricing.json`、`config.example.json`、`package.json`/`package-lock.json`、README/CHANGELOG/LICENSE/**NOTICE/PRIVACY**、旧目录包用的 `安装-智序之灵.cmd`/`卸载-智序之灵.cmd`/`install.ps1`/`uninstall.ps1`/`使用说明.txt`。`.ps1`、`.nsi` 与中文说明保持 UTF-8 BOM；`.cmd` 内容纯 ASCII；包内无 `config.json`/`data`/凭据/安装标记。组装后运行 `node scripts/install-manifest.mjs build "<发布目录>"` 生成 `install-manifest.json`（`sync-installed.ps1` 同步安装目录时也会自动重建）。
 6. 构建 NSIS 安装器（NSIS 3.x；本机工具在 `<工具目录>\nsis-3.13\makensis.exe`）：
    ```powershell
    node scripts/build-installer.mjs --stage '<发布输出目录>\<发布目录>' `

@@ -114,7 +114,7 @@ if ((Test-Path -LiteralPath $pricingSrc) -and (Test-Path -LiteralPath $pricingDs
     }
 }
 
-foreach ($rel in @('README.md', 'CHANGELOG.md', 'package.json', 'package-lock.json', 'config.example.json', 'pricing.json')) {
+foreach ($rel in @('README.md', 'CHANGELOG.md', 'LICENSE', 'NOTICE.md', 'PRIVACY.md', 'package.json', 'package-lock.json', 'config.example.json', 'pricing.json')) {
     $src = Join-Path $repo $rel
     if (Test-Path -LiteralPath $src) {
         Copy-Item -LiteralPath $src -Destination (Join-Path $InstallDir $rel) -Force
