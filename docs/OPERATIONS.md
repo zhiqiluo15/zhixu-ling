@@ -77,6 +77,29 @@ Get-Content (Join-Path $data 'desktop-gateway.log') -Tail 8 -Encoding UTF8      
 
 智灵只接智序（`@zhixu/harness`，ACP 扩展协议 `_meta.zhixu.protocol === 1`），不再支持 DSH。安装包内置的运行时版本是 `0.1.0`；升级运行时跟随智灵发版或单独替换 `zhixu/` 目录。
 
+### 2.0 从零准备智序整树（不依赖智序仓库归档）
+
+智灵仓库只带智序自有层 `zhixu/` 与预构建 runtime，**不含上游整树**（`packages/` 约 331 MB）。要重建 runtime 时，用下面的路径从公开上游 + 仓库内补丁自足重建：
+
+1. 取上游冻结基线（公开 MIT 仓 `deepseek-ai/deepseek-harness`）：
+   ```powershell
+   git clone https://github.com/deepseek-ai/deepseek-harness.git
+   git -C deepseek-harness checkout dsh-v0.3.0-rc.3   # 181d6850adc0aee018af2e4d66def7f42f23e3be
+   ```
+2. 应用仓库内补丁（`zhixu/` 之外的全部改动，160 文件 / +3164 −407；已在干净基线上验证 `git apply --check` 通过）：
+   ```powershell
+   git -C deepseek-harness apply <智灵仓库>/zhixu/upstream-baseline.patch
+   ```
+3. 放入智序自有层：把智灵仓库的 `zhixu/` 整目录复制到整树根。
+4. 跑门禁确认与登记一致：
+   ```powershell
+   node zhixu/scripts/check-upstream-patches.mjs
+   node zhixu/scripts/check-zhixu.mjs
+   ```
+5. 然后按下面第 1 步构建 runtime。
+
+`zhixu/upstream-baseline.patch` 是 `zhixu/upstream-patches.json`（`patches` 20 条 + `supportFiles` 32 条 + `snapshotExpected.files` 109 条）的物化形式。`upstream-patches.json` 仍是机器强制校验的唯一事实源；patch 的作用是让重建不依赖智序仓库的 git 历史。改动补丁后需重新导出（`git diff --output=zhixu/upstream-baseline.patch dsh-v0.3.0-rc.3 HEAD -- . ':(exclude)zhixu'`）并复核 `git apply --check`。
+
 1. **构建新的智序运行时**（在智序仓库 `zhixu-harness` 根执行；产物自包含，扁平约 257 MB）：
    ```powershell
    node zhixu/scripts/build-runtime.mjs --out <空目录>
