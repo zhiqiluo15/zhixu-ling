@@ -4,11 +4,28 @@
 
 > **状态：v1.0.0（2026-12-26 定版，Windows；未签名）**——首个公开基线版本。此前开发期的全部能力（含位置与地图、自判开关、影子策略、智者）合并为这一个版本；本仓库即完整源码，不再有内测/公开裁剪之分。其中四个能力标注为**实验特性**，行为可能调整，见下文「实验特性」。已知限制见 [docs/已知限制.md](docs/已知限制.md)。
 
+## 界面速览
+
+> 以下均为演示环境录制（合成 demo 工作区与示例数据，无真实隐私内容）；截图拍摄于 v1.0.0 基线前的开发版，v1.0.0 另含侧栏「智者」标签与对话右侧的消息点轨道，未出现在旧截图中。
+
+![操作走查：列出工作区文件、读取并讲解 hello.js，要求写入工作区外文件时触发审批，允许一次后写入成功](docs/screenshots/demo-walkthrough.gif)
+
+<p align="center">
+  <img src="docs/screenshots/demo-conversation.png" width="49.5%" alt="暖色主题主界面：会话侧栏、流式回复、审批结果与右侧状态轨">
+  <img src="docs/screenshots/demo-theme-cool.png" width="49.5%" alt="冷色主题主界面：同一对话的蓝色主题">
+</p>
+
+![审批弹窗：展示工具名、模型给出的理由与完整工具入参，倒计时结束未操作自动拒绝，可选择拒绝或允许一次](docs/screenshots/demo-approval.png)
+
+<p align="center">
+  <img src="docs/screenshots/demo-status-rail.png" width="320" alt="右侧状态栏特写：模型与推理强度选择、上下文占用、缓存命中率、生成速度、账户余额与今日/本次对话耗费">
+</p>
+
 ## 快速开始
 
 ### 方式 A：安装包（推荐）
 
-从 [Releases](https://github.com/zhiqiluo15/zhixu-ling/releases) 下载 `zhixu-ling-v1.0.0-setup.exe`。包内自带 Node 24 与智序运行时，不需要预装 Node，也不需要 `git clone`。
+从 [Releases 最新版](https://github.com/zhiqiluo15/zhixu-ling/releases/latest) 下载安装包（当前版本 **v1.0.0**，文件名为 `zhixu-ling-v1.0.0-setup.exe`；历史版本见 [全部 Release](https://github.com/zhiqiluo15/zhixu-ling/releases)）。包内自带 Node 24 与智序运行时，不需要预装 Node，也不需要 `git clone`。
 
 - **未签名**：安装包未做代码签名，Windows SmartScreen 会提示「未知发布者」。请先核对校验值，再选择「更多信息 → 仍要运行」：
   ```powershell
