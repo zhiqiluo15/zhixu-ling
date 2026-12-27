@@ -25,7 +25,7 @@
 > - `1.3.0-dev.34`：对话区右侧新增消息点轨道 `#turn-dots`（每轮一问一答一个点，`data-preview` 提问摘要悬停气泡、点击平滑滚到该轮用户消息并闪烁高亮、scrollspy 滚动同步当前轮、>20/>50 轮自动压缩点距、空会话隐藏；轮次签名变化才重建）；`web-ui.test.ts` 新增 1 例（共 257）。§9/§14 已同步。
 > - 2026-12-26 二次快审（v1.0.0 后）：修正配置表（补 `exportDir` 行、合并重复 `dotenvPath`）、§9 设置/启动页多厂商 Key UI 与侧栏标签、§11 核心方法与错误码补全、§14/§15 旧公开树表述与计数、§2/§8 stale 等 26 处；`npm test` 复核 257/257。
 > - 2026-12-26 门禁加固与打包冒烟：`test/map-consistency.test.ts` 改为按章节校验（§4 配置表、§5 脚本、§8 模块/桌面、§9 特性前端、§11 协议方法/路由、§14 测试与 npm scripts）；新增 `test/packaging-scripts.test.ts` 覆盖 `set-version.mjs`/`release.mjs`/`assemble-stage.mjs`；测试 257→262；§13 注明界面显示名 `DeepSeek-V4.1-Flash` 对应 `deepseek-flash`。
-> - 2026-12-26 性能基线建档：新增 `scripts/perf-baseline.mjs`（隔离用户根 + 合成夹具 + fake ACP + WebView2 CDP 采集启动/长会话/文件树/设置弹窗/流式渲染/WS/knowledge 延迟/进程内存）、`support/fake-acp.mjs` 增 `STREAM:<n>` 流式压测关键字；基线报告 `E:\ai产物\智灵性能基线-当前基线-REV-A`（MAP §5/§14 已同步）。
+> - 2026-12-26 性能基线建档：新增 `scripts/perf-baseline.mjs`（隔离用户根 + 合成夹具 + fake ACP + WebView2 CDP 采集启动/长会话/文件树/设置弹窗/流式渲染/WS/knowledge 延迟/进程内存）、`support/fake-acp.mjs` 增 `STREAM:<n>` 流式压测关键字；基线报告 `E:\ai产物\规则与基线\智灵性能基线-当前基线-REV-A`（MAP §5/§14 已同步；2026-12-28 归档分类迁移）。
 > - 2026-12-26 流式渲染优化：`onSessionEvent` 对 `text`/`thought` 增量改为 rAF + 最小间隔 64ms 合并渲染转录并跳过逐增量侧栏/头部/审批重绘，结构事件同步 flush；`web-ui.test.ts` 新增合并渲染用例（262→263）；REV-A 基线 1000 增量突发 UI 墙钟 11.98s→优化后约 0.21s（MAP §9/§14 已同步）。
 > - 维护触发：改动命中 AGENTS.md「交付」的 MAP 同步规则时同一提交更新对应章节并在 CHANGELOG 标注；运行时/价格/模型目录等易变事实疑点记 Obsidian `记忆/项目/智序之灵.md` 的「MAP 待校准线索」；版本定版时刷新本块的校准 commit、日期与测试基线。
 

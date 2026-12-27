@@ -6,7 +6,7 @@
 
 ### 渲染与性能
 
-- 流式渲染优化：`onSessionEvent` 对 `text`/`thought` 增量改为 rAF + 最小间隔 64ms 合并渲染（`scheduleTranscriptRender`/`flushTranscriptRender`），期间不再逐个增量重建侧栏、头部徽标与审批弹窗；`turn_end`/`status`/`config`/工具调用/审批/错误等结构事件仍同步 flush；`loadSession()` 取消待执行的流式渲染；`renderTurnDots()` 仅在轮次签名变化时重算高亮点。实测 REV-A 基线 1000 增量突发：UI 墙钟 11.98s → 约 0.21s，主线程 Task 11.9s → 0.09s，Layout 10.3s → 0.04s，帧 p95 115ms → 12ms（详见 `E:\ai产物\智灵性能基线-流式渲染优化-REV-B`）；`web-ui.test.ts` 新增流式合并回归用例（262→263）。
+- 流式渲染优化：`onSessionEvent` 对 `text`/`thought` 增量改为 rAF + 最小间隔 64ms 合并渲染（`scheduleTranscriptRender`/`flushTranscriptRender`），期间不再逐个增量重建侧栏、头部徽标与审批弹窗；`turn_end`/`status`/`config`/工具调用/审批/错误等结构事件仍同步 flush；`loadSession()` 取消待执行的流式渲染；`renderTurnDots()` 仅在轮次签名变化时重算高亮点。实测 REV-A 基线 1000 增量突发：UI 墙钟 11.98s → 约 0.21s，主线程 Task 11.9s → 0.09s，Layout 10.3s → 0.04s，帧 p95 115ms → 12ms（详见 `E:\ai产物\规则与基线\智灵性能基线-流式渲染优化-REV-B`）；`web-ui.test.ts` 新增流式合并回归用例（262→263）。
 
 ### 性能基线
 
