@@ -989,6 +989,15 @@ export async function createGateway(
           }
           return
         }
+        case 'ui.reload': {
+          if (sessions.hasRunningSession()) {
+            throw new ShellError('session_busy', '会话正在运行，请等待本轮结束后再热刷新界面')
+          }
+          // 先广播给所有已认证窗口（包括发起脚本/窗口），再回 RPC 结果，确保一次性 CLI 退出前帧已入发送队列。
+          broadcast({ type: 'ui.reload' })
+          sendTo(client, { type: 'result', reqId, ok: true, data: { reload: true, clients: authenticatedCount() } })
+          return
+        }
         case 'workspace.tree':
         case 'workspace.read':
         case 'workspace.write':

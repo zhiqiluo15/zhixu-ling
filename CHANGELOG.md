@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### 热更新
+
+- 落地前端热更新第一阶段：新增认证 WS `ui.reload`，网关仅在没有运行轮次时向所有已认证窗口广播刷新；`scripts/reload-ui.mjs` 从用户根 `config.json` 与 `dataDir/token` 解析端口/令牌并发送该方法。`sync-installed.ps1` 新增 `-WebOnly [-NoReload] [-UserRoot <dir>]`，只镜像 `web/`、重建 `install-manifest.json` 并触发热刷新，不停止网关或替换 `src/`/Rust/runtime。前端收到事件后暂存未发送草稿到 `sessionStorage`，再延迟重载并在初始化时恢复；活动轮次期间拒绝广播，避免打断任务（新增 `ui-reload.test.ts` 2 例、扩展 `web-ui.test.ts` 与 `sync-installed.test.ts`，测试 271→275；决策 D41）。
+
 ### 交互与恢复
 
 - 新增中断后的「继续上次任务」入口：当最后一轮以 `cancelled`/`canceled`/`error`/`interrupted` 收尾时，composer 显示 `#continue-btn`；点击发送固定的可见续跑提示，要求模型基于已有上下文、工具结果和未完成步骤从断点继续，仍复用既有 `session.prompt`、ACP `session/resume` 与冷启动摘要链路，不新增协议方法。正常完成的新一轮、运行中或已关闭会话不显示该按钮；`support/fake-acp.mjs` 新增 `CANCELLED_REPLY` 夹具，`web-ui.test.ts` 补端到端回归。

@@ -31,10 +31,17 @@ Set-Location <源码目录>\zhixu-ling
 node src/main.ts   # 未显式 --config 时使用 <userRoot>/config.json
 ```
 
-### 1.2 重启（改网关/前端/桌面壳后）
+### 1.2 热刷新与重启（改前端/网关/桌面壳后）
 
-- **只改了 `web/index.html`**：页面每次请求现读磁盘，刷新/重载窗口即可；但为保持用户预期通常仍重启应用。
-- **改了 `src/` 网关代码或 `config.json`**：必须重启网关进程（重启应用最省事）。
+- **只改了 `web/` 前端资源**：优先用前端热同步，不停止网关：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File T:\mostidea\zhixu-ling-v1\scripts\sync-installed.ps1 `
+  -WebOnly -InstallDir T:\zhixu-ling\app -UserRoot T:\zhixu-ling\user
+```
+
+  该命令只镜像 `web/`、重建 `install-manifest.json`，再由 `scripts/reload-ui.mjs` 经认证 WS 发 `ui.reload`；空闲窗口会暂存输入草稿并自动刷新。若有活动轮次，网关返回 `session_busy`，文件已同步但不打断任务，等轮次结束后手动刷新即可；加 `-NoReload` 可只复制不通知。
+- **改了 `src/` 网关代码、`scripts/` 运行脚本或 `config.json`**：必须重启网关进程（重启应用最省事），用 `sync-installed.ps1 -NoBuild -Restart -InstallDir T:\zhixu-ling\app`；重启前仍按活跃会话纪律检查最近 `events.jsonl` 写入时间。
 - **改了 Rust 壳（`desktop/src-tauri/src/main.rs`）**：先停止应用再 `cargo build --release --manifest-path desktop/src-tauri/Cargo.toml`（运行中的 exe 会锁住文件导致链接失败），构建通过后重启。
 - 停止应用（自动化/命令行场景）：
 

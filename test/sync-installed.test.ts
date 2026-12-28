@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import test from 'node:test'
@@ -20,6 +20,48 @@ function runSync(installDir: string, extraEnv: Record<string, string> = {}): str
 function backupsIn(dir: string): string[] {
   return readdirSync(dir).filter(name => name.startsWith('pricing.json.bak-')).sort()
 }
+
+test(
+  'sync-installed.ps1 -WebOnly mirrors only web/, rebuilds manifest and skips reload when requested',
+  { skip: process.platform !== 'win32' },
+  () => {
+    const installDir = mkdtempSync(join(tmpdir(), 'zhixu-sync-webonly-'))
+    const userRoot = mkdtempSync(join(tmpdir(), 'zhixu-sync-webonly-user-'))
+    try {
+      writeFileSync(join(installDir, 'zhixu-ling.exe'), 'placeholder\n')
+      const output = execFileSync(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-File',
+          script,
+          '-InstallDir',
+          installDir,
+          '-WebOnly',
+          '-NoReload',
+          '-UserRoot',
+          userRoot,
+        ],
+        { cwd: repo, encoding: 'utf8', timeout: 120_000, env: { ...process.env } },
+      )
+      assert.match(output, /\[web-only\]/)
+      assert.equal(readFileSync(join(installDir, 'web', 'index.html'), 'utf8'), readFileSync(join(repo, 'web', 'index.html'), 'utf8'))
+      assert.equal(existsSync(join(installDir, 'src', 'main.ts')), false, 'WebOnly must not mirror src/')
+      assert.equal(existsSync(join(installDir, 'scripts', 'reload-ui.mjs')), false, 'WebOnly must not mirror scripts/')
+      const manifest = JSON.parse(readFileSync(join(installDir, 'install-manifest.json'), 'utf8')) as {
+        files: Record<string, unknown>
+      }
+      assert.ok(manifest.files['zhixu-ling.exe'])
+      assert.ok(manifest.files['web/index.html'])
+      assert.equal(manifest.files['src/main.ts'], undefined)
+    } finally {
+      rmSync(installDir, { recursive: true, force: true })
+      rmSync(userRoot, { recursive: true, force: true })
+    }
+  },
+)
 
 test(
   'sync-installed.ps1 backs up a locally modified pricing.json before overwriting it',

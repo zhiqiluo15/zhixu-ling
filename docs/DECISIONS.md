@@ -1,6 +1,6 @@
 # 智序之灵 设计决策记录（DECISIONS）
 
-> 记录“为什么这么做、放弃了什么、代价是什么、证据在哪”。最后核对：2026-12-28（D40 知识卡证据契约与重复检测；D39 中断后一键继续；D38 前端可维护性门禁；D37 超长流式助手块原位追加与低频 Markdown 重排；D36 单仓全量公开与 v1.0.0 基线）。
+> 记录“为什么这么做、放弃了什么、代价是什么、证据在哪”。最后核对：2026-12-28（D41 前端热更新第一阶段；D40 知识卡证据契约与重复检测；D39 中断后一键继续；D38 前端可维护性门禁；D37 超长流式助手块原位追加与低频 Markdown 重排；D36 单仓全量公开与 v1.0.0 基线）。
 > 实现细节与导航见 [MAP.md](MAP.md)；运行维护见 [OPERATIONS.md](OPERATIONS.md)；限制汇总见 [已知限制.md](已知限制.md)；已被取代的决策全文见 [DECISIONS-ARCHIVE.md](DECISIONS-ARCHIVE.md)。
 
 格式：**背景 / 备选 / 决定 / 代价与边界 / 证据**。每条决策标题下第一行标明 **状态：生效 / 部分修订 / 已退役**（截至 2026-12-25）；已退役条目在主文件只留同编号短存根并链接归档文件，回答“现在怎么实现”时以现行条目、MAP 与源码为准。
@@ -390,3 +390,13 @@
 - **决定**：选 C。frontmatter 支持可选 `evidence`、`ttlDays` 与快照 kind；缺少 evidence 时，对覆盖率/逐行读完/全部实测等强断言报 `claim-evidence-missing`；TTL 过期或有 TTL 无 verified 报证据问题；`audit-snapshot/snapshot/audit-report` 与 `对话沉淀/` 一样按日期快照处理，不进入本机模型定点改写；跨卡归一化后的长主张在 ≥2 张活卡片重复时输出位置。WS 报告新增可选 `evidence`/`crossFile` 字段，旧客户端不受影响。
 - **代价与边界**：规则是候选信号而非语义裁判，可能误报修辞性“全部”；YAML 解析仍为轻量正则，不支持复杂嵌套；本轮不迁移/不修改智灵已写出的 57 张卡，也不强制所有旧卡立即带 evidence；尚未把证据契约接入写卡工具/系统提示，因此只能在体检时发现，不能从源头阻止弱证据卡片。自动合并、证据哈希复跑和写卡前拦截留待后续。
 - **证据**：`scripts/knowledge-health.mjs` 的 `parseEvidenceContract()`/`findDuplicateClaims()`、`src/knowledge-health.ts` 报告类型、`test/knowledge-health.test.ts` 新增用例；对真实 `T:\zhixu-ling\user\vault` 只读干跑得到 `evidenceCards=2`、`duplicateGroups=1`（前端精读卡 ↔ 源码精读卡），未写文件。
+
+## D41 热更新第一阶段只做前端资源同步 + 认证 WS 重载（2026-12-28）
+
+> **状态：生效**（截至 2026-12-28）
+
+- **背景**：智灵已有安装清单、只读更新检查、`sync-installed.ps1` 整树同步重启和 ACP 会话 resume，但“热更新”边界混杂：`web/` 本就每请求现读且 `no-store`，而 `src/` 网关模块、Rust 壳、随包 Node/智序 runtime 均不能在原进程内安全替换；真实长任务还曾被同步重启打断。
+- **备选**：A. 直接做 Node 模块 HMR/零停机后端热替换；B. 做完整产品自动更新器（下载、签名、原子替换、回滚）；C. 先把已经具备热替换条件的前端层闭环：`-WebOnly` 同步 `web/` + 重建清单 + 认证 WS 广播 `ui.reload`，后端/壳仍走受控重启。
+- **决定**：选 C。新增核心 WS 方法 `ui.reload`：仅认证客户端可调用，`sessions.hasRunningSession()` 时返回 `session_busy`；空闲时向所有已认证窗口广播无载荷 `{type:'ui.reload'}`，再回 RPC 结果。新增 `scripts/reload-ui.mjs` 从用户根 `config.json` 解析端口、从 `dataDir/token` 读令牌，供 PowerShell/命令行调用。`sync-installed.ps1 -WebOnly` 只镜像 `web/`、重建 `install-manifest.json`，默认调用重载脚本；`-NoReload` 只落盘。前端收到广播后把未发送草稿暂存 `sessionStorage`，toast 后延迟重载，初始化恢复草稿。
+- **代价与边界**：这是“前端热刷新/秒级发布本地 UI”，不是后端 HMR，也不是对外自动更新；`src/`、`scripts/`、Rust、runtime、依赖和 `config.json` 变更仍需重启或重装。广播会刷新所有窗口（令牌模型下均为本机用户窗口）；活动轮次中拒绝服务端广播，但已连接页面若收到旧/其它来源事件仍由前端 `state.running` 做第二道提示。草稿只保留文本，不保留图片附件、预览层或未提交设置；硬崩溃/WS 断开期间错过广播时，下次打开或手动刷新会读最新磁盘资源。完整自动更新仍需签名、哈希、灰度、安装器原子替换、健康检查与回滚。
+- **证据**：`src/protocol.ts`/`src/server.ts` 的 `ui.reload`、`scripts/reload-ui.mjs`、`scripts/sync-installed.ps1 -WebOnly`、`web/index.html` 的 `scheduleUiHotReload()`；`test/ui-reload.test.ts`（广播 + CLI）、`test/web-ui.test.ts`（草稿/调度）、`test/sync-installed.test.ts`（仅 web 镜像）；OPERATIONS §1.2 给出本机命令。

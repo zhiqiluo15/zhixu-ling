@@ -2010,6 +2010,10 @@
       }
       return;
     }
+    if (msg.type === 'ui.reload') {
+      scheduleUiHotReload();
+      return;
+    }
     if (msg.type === 'result') {
       const pending = state.pendingReqs.get(msg.reqId);
       if (!pending) return;
@@ -2495,6 +2499,25 @@
     } finally {
       button.disabled = false;
     }
+  }
+
+  const HOT_RELOAD_DRAFT_KEY = 'zhixu-ling.reload-draft';
+  let hotReloadScheduled = false;
+
+  function scheduleUiHotReload() {
+    if (hotReloadScheduled) return;
+    if (state.running) {
+      toast('界面更新已就绪，本轮结束后可重新加载');
+      return;
+    }
+    hotReloadScheduled = true;
+    try {
+      const draft = $('prompt-input').value;
+      if (draft.trim()) sessionStorage.setItem(HOT_RELOAD_DRAFT_KEY, draft);
+      else sessionStorage.removeItem(HOT_RELOAD_DRAFT_KEY);
+    } catch {}
+    toast('前端资源已更新，正在热刷新…');
+    setTimeout(() => location.reload(), 260);
   }
 
   async function rotateToken() {
@@ -4901,6 +4924,13 @@
   // ---------- init ----------
 
   $('workspace-input').value = localStorage.getItem('zhixu-ling.workspace') || '';
+  try {
+    const hotReloadDraft = sessionStorage.getItem(HOT_RELOAD_DRAFT_KEY);
+    if (hotReloadDraft) {
+      $('prompt-input').value = hotReloadDraft;
+      sessionStorage.removeItem(HOT_RELOAD_DRAFT_KEY);
+    }
+  } catch {}
   $('tab-sessions').addEventListener('click', () => setSidebarTab('sessions'));
   $('tab-knowledge').addEventListener('click', () => setSidebarTab('knowledge'));
   $('tab-files').addEventListener('click', () => setSidebarTab('files'));

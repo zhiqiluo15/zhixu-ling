@@ -50,6 +50,7 @@ export type ServerMessage =
   | { type: 'result'; reqId: string | null; ok: true; data: unknown }
   | { type: 'result'; reqId: string | null; ok: false; error: { code: string; message: string } }
   | { type: 'session.loaded'; reqId: string | null; session: SessionSummary; status: SessionStatus; events: StoredEvent[]; pendingApprovals: ApprovalRequestEvent[] }
+  | { type: 'ui.reload' }
   | { type: 'error'; code: string; message: string }
   | { type: 'pong' }
 
@@ -82,6 +83,7 @@ export type ClientMessage =
   | { type: 'workspace.rename'; reqId?: string; sessionId: string; path: string; newPath: string }
   | { type: 'workspace.delete'; reqId?: string; sessionId: string; path: string; recursive?: boolean }
   | { type: 'ui.openExternal'; reqId?: string; url: string }
+  | { type: 'ui.reload'; reqId?: string }
   | { type: 'session.create'; reqId?: string; workspace: string }
   | { type: 'session.list'; reqId?: string }
   | { type: 'session.load'; reqId?: string; sessionId: string; beforeSeq?: number; limit?: number }

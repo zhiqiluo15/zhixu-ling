@@ -3,8 +3,11 @@
 # 用法：powershell -NoProfile -ExecutionPolicy Bypass -File scripts\sync-installed.ps1 [-NoBuild] [-Restart] [-InstallDir <dir>]
 param(
     [string]$InstallDir = '',
+    [string]$UserRoot = '',
     [switch]$NoBuild,
-    [switch]$Restart
+    [switch]$Restart,
+    [switch]$WebOnly,
+    [switch]$NoReload
 )
 
 $ErrorActionPreference = 'Stop'
@@ -19,6 +22,47 @@ $InstallDir = [System.IO.Path]::GetFullPath($InstallDir)
 if (-not (Test-Path -LiteralPath (Join-Path $InstallDir 'zhixu-ling.exe'))) {
     throw "未找到已安装的智序之灵（$InstallDir）；请先用发布包的 install.ps1 安装一次。"
 }
+
+if ($WebOnly) {
+    if ($Restart) {
+        throw '-WebOnly 只热同步 web/ 前端资源并广播页面重载，不重启网关；整树同步请去掉 -WebOnly 后使用 -Restart。'
+    }
+    if (-not $UserRoot) {
+        $UserRoot = if ($env:ZHIXU_LING_ROOT) {
+            $env:ZHIXU_LING_ROOT
+        } elseif ($env:ZHIXU_LING_USER_ROOT) {
+            $env:ZHIXU_LING_USER_ROOT
+        } else {
+            Join-Path $env:LOCALAPPDATA 'zhixu-ling'
+        }
+    }
+    $webSrc = Join-Path $repo 'web'
+    $webDst = Join-Path $InstallDir 'web'
+    if (-not (Test-Path -LiteralPath (Join-Path $webSrc 'index.html'))) {
+        throw "未找到前端源目录：$webSrc"
+    }
+    if (-not (Test-Path -LiteralPath $webDst)) { New-Item -ItemType Directory -Force $webDst | Out-Null }
+    & robocopy $webSrc $webDst /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:1 | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "同步 web/ 失败（robocopy 退出码 $LASTEXITCODE）" }
+
+    $manifestScript = Join-Path $PSScriptRoot 'install-manifest.mjs'
+    & node $manifestScript build $InstallDir | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "生成安装清单失败（退出码 $LASTEXITCODE）" }
+    Write-Host "[web-only] 已热同步 web/ 到 $webDst 并重建 install-manifest.json；未停止网关。"
+
+    if (-not $NoReload) {
+        $reloadScript = Join-Path $PSScriptRoot 'reload-ui.mjs'
+        try {
+            & node $reloadScript --user-root $UserRoot
+            if ($LASTEXITCODE -ne 0) { throw "reload-ui.mjs 退出码 $LASTEXITCODE" }
+            Write-Host '[web-only] 已通知运行中的智灵窗口热刷新；若有活动轮次，网关会拒绝，文件仍已生效。'
+        } catch {
+            Write-Warning "[web-only] 文件已同步，但热刷新通知未完成：$($_.Exception.Message)。应用未运行时下次启动生效；运行中且有活动轮次时可等轮次结束后手动刷新。"
+        }
+    }
+    exit 0
+}
+
 function Get-InstalledProcesses {
     # 注意：安装目录下的 runtime\node\node.exe 可能被其它进程借用运行（例如浏览器扩展宿主，
     # 命令行形如 browser-bridge/host/bridge-host.mjs，父进程是浏览器）；它不属于智序之灵应用进程，

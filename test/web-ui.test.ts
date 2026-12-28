@@ -1622,6 +1622,36 @@ test('a cancelled turn exposes a continue button that resumes with a continuatio
   }
 })
 
+test('ui.reload hot-refresh event preserves the composer draft and reloads the page', async () => {
+  const env = await startGateway()
+  const page = await openPage(env)
+  const { window } = page
+  let client: TestClient | undefined
+  try {
+    await waitFor(() => byId(window, 'conn-dot').classList.contains('online'), 'gateway websocket connected')
+    client = await TestClient.authed(env)
+    byId<HTMLTextAreaElement>(window, 'prompt-input').value = '未发送的热更新草稿'
+
+    let reloadScheduled = false
+    const originalSetTimeout = window.setTimeout.bind(window)
+    window.setTimeout = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
+      if (timeout === 260) {
+        reloadScheduled = true
+        return 0 as unknown as ReturnType<typeof window.setTimeout>
+      }
+      return originalSetTimeout(handler, timeout, ...args)
+    }) as typeof window.setTimeout
+    client.send({ type: 'ui.reload', reqId: 'web-ui-reload' })
+
+    await waitFor(() => reloadScheduled, 'frontend schedules a hot reload after ui.reload')
+    assert.equal(window.sessionStorage.getItem('zhixu-ling.reload-draft'), '未发送的热更新草稿')
+  } finally {
+    client?.close()
+    page.close()
+    await env.cleanup()
+  }
+})
+
 test('turn dots jump between Q&A turns and follow the scrolled-to turn', async () => {
   const env = await startGateway()
   const page = await openPage(env)
