@@ -32,8 +32,8 @@ test('pricing: peak and off-peak bands from pricing.json, legacy ids billed as f
   assert.ok(PRICING.note.includes('2026-12-18'))
 })
 
-test('pricing covers all four provider catalog models including MiniMax-M4 and M3.1-Flash', () => {
-  const at = beijingMs(2026, 12, 21, 20)
+test('pricing covers all provider catalog models including the 2026-12-29 additions', () => {
+  const at = beijingMs(2026, 12, 29, 20)
   for (const model of [
     'deepseek-flash',
     'deepseek-v4-pro',
@@ -42,6 +42,7 @@ test('pricing covers all four provider catalog models including MiniMax-M4 and M
     'MiniMax-M3',
     'MiniMax-M3.1-Flash',
     'MiniMax-M4',
+    'MiniMax-M4-Highspeed',
     'glm-5.3',
     'glm-5.3-flash',
     'glm-5.4',
@@ -51,6 +52,7 @@ test('pricing covers all four provider catalog models including MiniMax-M4 and M
     'kimi-k3',
     'kimi-k3.1-pro',
     'kimi-k3.1-pro-highspeed',
+    'kimi-k3.2-flash',
   ]) {
     assert.ok(pricingFor(model, at, PRICING), `missing price for ${model}`)
   }

@@ -295,6 +295,7 @@ function fullCatalogOption(): ConfigOption {
         ['MiniMax-M3', 'MiniMax-M3'],
         ['MiniMax-M3.1-Flash', 'MiniMax-M3.1-Flash'],
         ['MiniMax-M4', 'MiniMax-M4'],
+        ['MiniMax-M4-Highspeed', 'MiniMax-M4-Highspeed'],
       ]),
       group('zai-coding-cn', 'GLM', [
         ['glm-5.3', 'GLM-5.3'],
@@ -308,6 +309,7 @@ function fullCatalogOption(): ConfigOption {
         ['kimi-k3', 'Kimi K3'],
         ['kimi-k3.1-pro', 'Kimi K3.1 Pro'],
         ['kimi-k3.1-pro-highspeed', 'Kimi K3.1 Pro Highspeed'],
+        ['kimi-k3.2-flash', 'Kimi K3.2 Flash'],
       ]),
       group('tencent-tokenhub', '腾讯', [
         ['hy4-flash', 'Hy4 flash'],
@@ -341,6 +343,7 @@ test('filterConfigOptionsByProviders trims each known provider group to its repr
   assert.deepEqual(groups[1].options.map(choice => choice.value), [
     '["minimax-cn","MiniMax-M3.1-Flash"]',
     '["minimax-cn","MiniMax-M4"]',
+    '["minimax-cn","MiniMax-M4-Highspeed"]',
   ])
   assert.deepEqual(groups[2].options.map(choice => choice.value), [
     '["zai-coding-cn","glm-5.3-flash"]',
@@ -349,6 +352,7 @@ test('filterConfigOptionsByProviders trims each known provider group to its repr
   assert.deepEqual(groups[3].options.map(choice => choice.value), [
     '["moonshotai-cn","kimi-k2.7-code"]',
     '["moonshotai-cn","kimi-k3.1-pro"]',
+    '["moonshotai-cn","kimi-k3.2-flash"]',
   ])
   assert.deepEqual(groups[4].options.map(choice => choice.value), [
     '["tencent-tokenhub","hy4-flash"]',
@@ -356,9 +360,12 @@ test('filterConfigOptionsByProviders trims each known provider group to its repr
   ])
   // 未知 provider 不受白名单影响。
   assert.equal(groups[5].options.length, 2)
-  // 五家已知厂商共保留 10 个代表模型；被砍掉的旧型号不再出现。
-  assert.equal(groups.slice(0, 5).reduce((count, item) => count + item.options.length, 0), 10)
+  // 五家已知厂商共保留 12 个代表模型（含 2026-12-29 接入的两个新型号）；被砍掉的旧型号不再出现。
+  assert.equal(groups.slice(0, 5).reduce((count, item) => count + item.options.length, 0), 12)
   const allValues = groups.flatMap(item => item.options.map(choice => choice.value))
+  for (const added of ['MiniMax-M4-Highspeed"', 'kimi-k3.2-flash"']) {
+    assert.equal(allValues.some(value => value.includes(added)), true, `${added} should be visible`)
+  }
   for (const removed of [
     'MiniMax-M2.7"',
     'MiniMax-M2.7-highspeed"',

@@ -157,17 +157,18 @@ export const DEFAULT_PROVIDER_MODELS: Readonly<Record<DefaultProviderId, { provi
 }
 
 /**
- * 每家厂商在模型下拉里保留的代表模型（2026-12-29 按五家线上 GET /models 实测目录精简）：
- * 一般是「高性价比默认档 + 旗舰/特化档」两个。这是网关展示层白名单——只裁剪 ACP 下发的选项，
+ * 每家厂商在模型下拉里保留的代表模型（2026-12-29 按五家线上 GET /models 实测目录精简；
+ * 同日接入智序薄覆盖的两个新型号）：一般是「高性价比默认档 + 旗舰/特化档」，MiniMax/Kimi
+ * 各保留三个有明确分工的当代型号。这是网关展示层白名单——只裁剪 ACP 下发的选项，
  * 不改冻结的上游 pi-ai 目录，也不删 pricing.json 里的历史价格（旧模型账单/用量仍可计价）。
  * 未登记的 provider 原样保留；已登记厂商若白名单在其组内零命中（上游换代/目录异常）则
- * fail-open 保留整组，避免下拉被清空把用户锁死。新增上游模型需先扩这里（或同步智序目录）。
+ * fail-open 保留整组，避免下拉被清空把用户锁死。新增上游模型需先在智序 patch/目录声明，再扩这里。
  */
 export const VISIBLE_PROVIDER_MODELS: Readonly<Record<DefaultProviderId, readonly string[]>> = {
   deepseek: ['deepseek-flash', 'deepseek-v4-pro'],
-  minimax: ['MiniMax-M3.1-Flash', 'MiniMax-M4'],
+  minimax: ['MiniMax-M3.1-Flash', 'MiniMax-M4', 'MiniMax-M4-Highspeed'],
   glm: ['glm-5.3-flash', 'glm-5.4'],
-  kimi: ['kimi-k2.7-code', 'kimi-k3.1-pro'],
+  kimi: ['kimi-k2.7-code', 'kimi-k3.1-pro', 'kimi-k3.2-flash'],
   tencent: ['hy4-flash', 'hy4'],
 }
 
