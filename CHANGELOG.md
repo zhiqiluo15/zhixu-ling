@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### 可维护性
+
+- 新增 `test/frontend-hygiene.test.ts` 防回潮门禁：锁定模型别名/provider 路由由后端 `hello.modelAliases` 单源下发，前端不再复制 `MODEL_ID_ALIASES`；`req.risk` 死代码、`innerHTML`、非兼容用途的 DSH 文案不得回潮；前端展示版本必须来自网关数据；`set-version.mjs --check` 与 `resolveAppVersion()` 守住版本号单源。审计确认旧评审中的别名复制、`req.risk`、3 处 DSH 产品文案在当前 v1 主干已清理，唯一 DSH 字面量是旧 `dsh-shell.*` 本地存储键迁移；当前保留无构建单文件前端，拆分触发条件与权衡登记 D38（新增 3 个卫生门禁用例，测试 265→268）。
+
 ### 渲染与性能
 
 - 超长流式回复二次优化：活动助手块在流式期间保持同一个 `.msg.assistant` 节点；短回复继续按 64ms 合并节奏实时 Markdown 渲染，超过 6000 字的长回复改为 `Text.appendData()` 原位追加纯文本尾部，并至少间隔 500ms 低频重排 Markdown，`turn_end`/错误/状态收尾时在原节点内完成最终 Markdown 定稿；切会话、重载会话或清空转录时重置流式视图状态。`support/fake-acp.mjs` 新增 `STREAM:<n>:<delayMs>` 慢节拍与 `STREAM_MD:<delayMs>` 跨片段 Markdown 夹具，`web-ui.test.ts` 新增节点原位复用和跨片段代码块/表格最终解析用例（263→265）。

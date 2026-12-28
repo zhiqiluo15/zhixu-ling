@@ -1,6 +1,6 @@
 # 智序之灵 设计决策记录（DECISIONS）
 
-> 记录“为什么这么做、放弃了什么、代价是什么、证据在哪”。最后核对：2026-12-28（D37 超长流式助手块原位追加与低频 Markdown 重排；D36 单仓全量公开与 v1.0.0 基线）。
+> 记录“为什么这么做、放弃了什么、代价是什么、证据在哪”。最后核对：2026-12-28（D38 前端可维护性门禁；D37 超长流式助手块原位追加与低频 Markdown 重排；D36 单仓全量公开与 v1.0.0 基线）。
 > 实现细节与导航见 [MAP.md](MAP.md)；运行维护见 [OPERATIONS.md](OPERATIONS.md)；限制汇总见 [已知限制.md](已知限制.md)；已被取代的决策全文见 [DECISIONS-ARCHIVE.md](DECISIONS-ARCHIVE.md)。
 
 格式：**背景 / 备选 / 决定 / 代价与边界 / 证据**。每条决策标题下第一行标明 **状态：生效 / 部分修订 / 已退役**（截至 2026-12-25）；已退役条目在主文件只留同编号短存根并链接归档文件，回答“现在怎么实现”时以现行条目、MAP 与源码为准。
@@ -360,3 +360,13 @@
 - **决定**：选 D。活动 `text:<messageId>` 块在流式与收尾期间复用同一个助手 wrapper；<6000 字继续按现有合并帧实时 Markdown 渲染，避免普通回复视觉退化；≥6000 字后用 `Text.appendData()` 更新 `.md-stream-tail`，最多每 500ms 全量 Markdown 重排一次，`turn_end`/错误/非 running 状态在原节点内最终定稿。不使用 `innerHTML`，不改变事件落盘、复制原文与历史会话渲染。
 - **代价与边界**：长回复在两个 Markdown 刷新窗口之间会短暂显示未解析的 Markdown 标记；低频刷新仍会对当时全文做一次解析，因此不是严格 O(n)，只是把高频率 O(n²) 常数显著压低。未实现跨 chunk 的块级 AST 增量解析；若未来实测数十万字符回复仍有卡顿，再沿 B 演进。阈值（6000 字、500ms）是当前经验值，由 jsdom 回归与后续性能基线校准，不暴露配置。
 - **证据**：`web/index.html` 的 `updateStreamingAssistant()`/`activeAssistantKeys`/`assistantStreamViews`、`test/web-ui.test.ts` 慢节拍长回复与 `STREAM_MD` 跨片段用例（265/265 通过）、`support/fake-acp.mjs` 慢节拍夹具；REV-B 基线报告 `E:\ai产物\规则与基线\智灵性能基线-流式渲染优化-REV-B.md` §3 记录的残留项。
+
+## D38 前端可维护性：暂不框架化/大拆分，先用单源契约与机械门禁止血（2026-12-28）
+
+> **状态：生效**（截至 2026-12-28）
+
+- **背景**：复审指出 `web/index.html` 已达 5124 行且无框架，同时列举 `MODEL_ID_ALIASES` 前端复制、版本号两处硬编码、`req.risk` 死代码、3 处 DSH 残留文案等“手工同步/复制粘贴”信号。逐项核验当前 v1 主干后发现：别名复制与 `req.risk` 已在 dev.22/v1.0.0 清理，版本运行时已由 `resolveAppVersion()` 读 `package.json`，web 中仅剩旧 `dsh-shell.*` localStorage 迁移键这一兼容字面量；但单文件持续增长、跨层契约缺少防回潮门禁是真实维护风险。
+- **备选**：A. 立即引入框架/构建链重写前端；B. 机械拆成多个原生 JS/CSS 文件并改静态资源服务、CSP、安装清单与 jsdom 加载方式；C. 保持无构建单文件，先把已发生的跨层契约收口为后端单源并用测试门禁锁定，同时记录未来拆分触发条件。
+- **决定**：选 C。新增 `test/frontend-hygiene.test.ts`，锁定别名/provider 路由、版本展示、`req.risk`、`innerHTML`、DSH 兼容字面量白名单与版本六落点一致性；继续保持 D13 的无框架单文件架构。旧 localStorage 键迁移保留但明确为唯一 DSH 兼容残留，不把后端协议/配置层中的 `dsh.*` 兼容命名误判为产品文案。
+- **代价与边界**：门禁不能降低文件行数，也不能替代未来真正的模块边界；它只防止已清理的复制/死代码/硬编码回潮。触发原生多文件拆分的条件设为：单文件超过约 8000 行、同一轮需求需并行修改 3 个以上相对独立 UI 域（会话流/知识库/设置与状态面板），或前端需要可独立缓存/按需加载的资源体积达到明显影响安装与首屏。拆分时优先沿 Markdown、知识库、设置/凭据、状态面板等纯 UI 边界做无构建经典脚本，不引入框架重写；必须同步静态路由/CSP、安装清单、jsdom 资源加载、MAP §9/§14 与打包测试。
+- **证据**：2026-12-28 审计（`web/index.html` 5124 行；`MODEL_ID_ALIASES` 仅 `src/model-options.ts` 定义、`src/server.ts` 经 hello 下发；`web/index.html` 无 `req.risk`/`innerHTML`/前端版本字面量）；`test/frontend-hygiene.test.ts`（3 例）、`scripts/set-version.mjs --check`、`docs/MAP.md` §9/§14。
