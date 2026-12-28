@@ -7,6 +7,8 @@
 - Runtime source repository / 内置运行时源码仓：<https://github.com/zhiqiluo15/zhixu-harness>
 - Privacy policy / 隐私政策：<https://github.com/zhiqiluo15/zhixu-ling/blob/main/PRIVACY.md>
 
+> **2026-12-28 现阶段口径补充**：当前已落地的本机源码同步与 `web/` 前端热刷新不是公网自动更新器：文件来自本机可信开发仓，WS 只发送本机认证的重载事件，不下载并执行远程更新包，因此不要求 Windows Authenticode 签名；SignPath Foundation 与商业 CA 证书路线暂缓。SHA-256 sidecar 与 `install-manifest.json` 只承担损坏/漂移完整性检查。未来若由应用自行下载并替换网关、桌面壳、runtime 或其他可执行文件，必须先实现项目自管的更新清单签名（内置公钥的 Ed25519/minisign 或更新器原生签名）、逐文件哈希、防回滚、原子替换、健康检查与回滚；该签名证明更新来源与完整性，但不等同于 Windows 发布者证书或 SmartScreen 信誉。决策台账见 [DECISIONS.md](DECISIONS.md) D42。
+
 > **Code signing policy**
 >
 > Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).

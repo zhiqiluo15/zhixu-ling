@@ -7,6 +7,7 @@
 ### 热更新
 
 - 落地前端热更新第一阶段：新增认证 WS `ui.reload`，网关仅在没有运行轮次时向所有已认证窗口广播刷新；`scripts/reload-ui.mjs` 从用户根 `config.json` 与 `dataDir/token` 解析端口/令牌并发送该方法。`sync-installed.ps1` 新增 `-WebOnly [-NoReload] [-UserRoot <dir>]`，只镜像 `web/`、重建 `install-manifest.json` 并触发热刷新，不停止网关或替换 `src/`/Rust/runtime。前端收到事件后暂存未发送草稿到 `sessionStorage`，再延迟重载并在初始化时恢复；活动轮次期间拒绝广播，避免打断任务（新增 `ui-reload.test.ts` 2 例、扩展 `web-ui.test.ts` 与 `sync-installed.test.ts`，测试 271→275；决策 D41）。
+- 明确热更新签名边界：当前本机同步与前端热刷新不要求 Windows Authenticode，SignPath/商业证书暂缓；未来应用自行下载并替换网关、壳或 runtime 前，必须补自管更新清单签名、逐文件 SHA-256、防回滚、原子替换、健康检查与回滚（决策 D42）。
 
 ### 交互与恢复
 

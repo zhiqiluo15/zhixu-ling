@@ -1,6 +1,6 @@
 # 智序之灵 设计决策记录（DECISIONS）
 
-> 记录“为什么这么做、放弃了什么、代价是什么、证据在哪”。最后核对：2026-12-28（D41 前端热更新第一阶段；D40 知识卡证据契约与重复检测；D39 中断后一键继续；D38 前端可维护性门禁；D37 超长流式助手块原位追加与低频 Markdown 重排；D36 单仓全量公开与 v1.0.0 基线）。
+> 记录“为什么这么做、放弃了什么、代价是什么、证据在哪”。最后核对：2026-12-28（D42 签名策略口径；D41 前端热更新第一阶段；D40 知识卡证据契约与重复检测；D39 中断后一键继续；D38 前端可维护性门禁；D37 超长流式助手块原位追加与低频 Markdown 重排；D36 单仓全量公开与 v1.0.0 基线）。
 > 实现细节与导航见 [MAP.md](MAP.md)；运行维护见 [OPERATIONS.md](OPERATIONS.md)；限制汇总见 [已知限制.md](已知限制.md)；已被取代的决策全文见 [DECISIONS-ARCHIVE.md](DECISIONS-ARCHIVE.md)。
 
 格式：**背景 / 备选 / 决定 / 代价与边界 / 证据**。每条决策标题下第一行标明 **状态：生效 / 部分修订 / 已退役**（截至 2026-12-25）；已退役条目在主文件只留同编号短存根并链接归档文件，回答“现在怎么实现”时以现行条目、MAP 与源码为准。
@@ -400,3 +400,13 @@
 - **决定**：选 C。新增核心 WS 方法 `ui.reload`：仅认证客户端可调用，`sessions.hasRunningSession()` 时返回 `session_busy`；空闲时向所有已认证窗口广播无载荷 `{type:'ui.reload'}`，再回 RPC 结果。新增 `scripts/reload-ui.mjs` 从用户根 `config.json` 解析端口、从 `dataDir/token` 读令牌，供 PowerShell/命令行调用。`sync-installed.ps1 -WebOnly` 只镜像 `web/`、重建 `install-manifest.json`，默认调用重载脚本；`-NoReload` 只落盘。前端收到广播后把未发送草稿暂存 `sessionStorage`，toast 后延迟重载，初始化恢复草稿。
 - **代价与边界**：这是“前端热刷新/秒级发布本地 UI”，不是后端 HMR，也不是对外自动更新；`src/`、`scripts/`、Rust、runtime、依赖和 `config.json` 变更仍需重启或重装。广播会刷新所有窗口（令牌模型下均为本机用户窗口）；活动轮次中拒绝服务端广播，但已连接页面若收到旧/其它来源事件仍由前端 `state.running` 做第二道提示。草稿只保留文本，不保留图片附件、预览层或未提交设置；硬崩溃/WS 断开期间错过广播时，下次打开或手动刷新会读最新磁盘资源。完整自动更新仍需签名、哈希、灰度、安装器原子替换、健康检查与回滚。
 - **证据**：`src/protocol.ts`/`src/server.ts` 的 `ui.reload`、`scripts/reload-ui.mjs`、`scripts/sync-installed.ps1 -WebOnly`、`web/index.html` 的 `scheduleUiHotReload()`；`test/ui-reload.test.ts`（广播 + CLI）、`test/web-ui.test.ts`（草稿/调度）、`test/sync-installed.test.ts`（仅 web 镜像）；OPERATIONS §1.2 给出本机命令。
+
+## D42 签名策略：Windows 证书暂缓，远程自动更新前必须补自管更新签名（2026-12-28）
+
+> **状态：生效**（截至 2026-12-28）
+
+- **背景**：用户认可“签名要分场景”的判断，并明确 Windows 代码签名证书/免费 SignPath 准入当前获取成本高，现阶段暂不推进。SignPath Foundation 首轮申请因项目公众信任信号不足未获批；已发布的 v1.0.0 与当前本机安装版均未做 Authenticode 签名。与此同时，D41 的前端热更新只从本机可信仓库复制资源并发送认证 WS 重载，不是从公网下载并执行更新包；现有 release SHA-256 sidecar 与安装清单主要解决损坏、漂移和完整性，不单独证明远程更新来源。
+- **备选**：A. 把“签名”整体暂缓，连未来自动更新的来源校验也不做；B. 继续投入商业 CA 证书或立即重新申请 SignPath，以 Windows Authenticode 作为热更新前提；C. 区分 Windows 发布者签名与更新清单信任根：当前本机热更新不要求 Authenticode，暂缓 CA/SignPath；未来远程自动更新先用项目自管签名验证清单和文件，Windows 证书只在公开发布需要 SmartScreen/发布者信誉时再推进。
+- **决定**：选 C。当前阶段不购买、不破解、不把 Windows 证书作为本机热更新前置条件；保留 release SHA-256、`install-manifest.json` 与手动发布检查。若未来实现应用自行下载并替换 `web/` 之外的网关、桌面壳、Node/runtime、智序 runtime 或其他可执行文件，必须先建立内置公钥的更新信任根（Ed25519/minisign 清单签名，或 Tauri/更新器原生签名机制），并同时具备逐文件哈希、版本防回滚、临时下载与原子替换、安装后健康检查、失败回滚和最小权限。更新私钥离线保管，不进公开仓、CI 明文变量或安装包。
+- **代价与边界**：未签名安装器在 Windows/SmartScreen 下仍可能出现未知发布者提示，新证书/低信誉证书也不能立刻消除信誉警告；自管更新签名只能证明“由持有项目私钥的更新源签发且内容未被篡改”，不能提供 CA 级主体身份背书或 SmartScreen 信誉。若长期只做本机手动同步、手动下载安装和本地 `-WebOnly` 热刷新，则可以不实现远程更新签名；一旦开放自动下载执行，不能以“Windows 证书难搞”为由省略更新清单验签。该决策不改变现有发布仍需用户当次明确授权、tag/Release/资产上传逐次确认的规则。
+- **证据**：[CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) 顶部 2026-12-28 口径与 §1–§11；D27 发布/自动更新边界；D41 本机前端热更新边界；`scripts/release.mjs`、`scripts/assemble-stage.mjs`、`scripts/install-manifest.mjs` 与 release `.sha256.txt` 资产约定；2026-12-28 用户明确同意“Windows 证书可先放下，未来自动更新不能省自管签名”的方案。
