@@ -29,7 +29,7 @@
 > - 2026-12-26 流式渲染优化：`onSessionEvent` 对 `text`/`thought` 增量改为 rAF + 最小间隔 64ms 合并渲染转录并跳过逐增量侧栏/头部/审批重绘，结构事件同步 flush；`web-ui.test.ts` 新增合并渲染用例（262→263）；REV-A 基线 1000 增量突发 UI 墙钟 11.98s→优化后约 0.21s（MAP §9/§14 已同步）。
 > - 2026-12-28 超长流式助手块二次优化：活动 `.msg.assistant` 节点在流式与结束定稿期间原位复用（不再整块 replace）；短回复保持实时 Markdown，≥6000 字长回复走 `Text.appendData()` 纯文本尾部追加 + 500ms 低频 Markdown 重排 + turn_end 最终解析；假 ACP 增慢节拍/跨片段 Markdown 夹具，`web-ui.test.ts` +2（263→265；MAP §9/§14 已同步，决策见 D37）。
 > - 2026-12-28 前端可维护性门禁：新增 `test/frontend-hygiene.test.ts`（3 例，265→268）锁定 `MODEL_ID_ALIASES`/provider 路由由 hello/后端单源下发、前端不复制，`req.risk`/`innerHTML`/非兼容用途 DSH 文案不回潮，前端不硬编码当前版本且 `set-version.mjs --check` 与 `resolveAppVersion()` 版本单源一致；当前仍保留无构建单文件架构，拆分决策见 D38。
-> - 2026-12-28 中断恢复、漂移收口与知识证据契约：composer 新增 `#continue-btn`，取消/出错/中断收尾后可一键发送续跑提示并复用 ACP resume；清理 `credential-status` 死分支与设置按钮 DeepSeek 旧 tooltip；`frontend-hygiene` 增静态 id 引用门禁，`web-ui` 增取消后继续用例，假 ACP 增 `CANCELLED_REPLY`；同步修正 `maxWsPayloadBytes` 口径、`session.load` 分页、`note.kind`、图片粘贴排障、OPERATIONS 易过期测试数与 D5→D23 优先级修订。`knowledge-health` 新增 `evidence`/`crossFile` 只读报告：TTL 过期、强断言缺证据、空 evidence、`audit-snapshot` 分类和跨卡重复长主张（268→271）。
+> - 2026-12-28 中断恢复、漂移收口与知识证据契约：composer 新增 `#continue-btn`，取消/出错/中断收尾后可一键发送续跑提示并复用 ACP resume；清理 `credential-status` 死分支与设置按钮 DeepSeek 旧 tooltip；`frontend-hygiene` 增静态 id 引用门禁，`web-ui` 增取消后继续用例，假 ACP 增 `CANCELLED_REPLY`；同步修正 `maxWsPayloadBytes` 口径、`session.load` 分页、`note.kind`、图片粘贴排障、OPERATIONS 易过期测试数与 D5→D23 优先级修订。`knowledge-health` 新增 `evidence`/`crossFile` 只读报告并在知识页体检面板展示：TTL 过期、强断言缺证据、空 evidence、`audit-snapshot` 分类和跨卡重复长主张（268→271）。
 > - 维护触发：改动命中 AGENTS.md「交付」的 MAP 同步规则时同一提交更新对应章节并在 CHANGELOG 标注；运行时/价格/模型目录等易变事实疑点记 Obsidian `记忆/项目/智序之灵.md` 的「MAP 待校准线索」；版本定版时刷新本块的校准 commit、日期与测试基线。
 
 ## 1. 定位与边界

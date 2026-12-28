@@ -10,7 +10,7 @@
 
 ### 知识库治理
 
-- 知识体检新增只读「证据契约」报告：识别 `ttlDays` 过期、缺 `verified` 的 TTL 卡、空 `evidence` 字段，以及“覆盖率/逐行读完/全部实测”等强断言缺少 frontmatter `evidence` 的卡片；`zhixu-kind/card-kind/type: audit-snapshot|snapshot|audit-report` 归类为日期快照，只走快照标注而不交给本机模型改写。新增跨卡片重复长主张检测，输出重复位置以推动单一事实卡/链接化；这些结果进入 `knowledge.health` JSON 报告的 `evidence` 与 `crossFile` 字段，不自动改写用户知识卡（新增 1 个测试，测试 270→271）。
+- 知识体检新增只读「证据契约」报告：识别 `ttlDays` 过期、缺 `verified` 的 TTL 卡、空 `evidence` 字段，以及“覆盖率/逐行读完/全部实测”等强断言缺少 frontmatter `evidence` 的卡片；`zhixu-kind/card-kind/type: audit-snapshot|snapshot|audit-report` 归类为日期快照，只走快照标注而不交给本机模型改写。新增跨卡片重复长主张检测，输出重复位置以推动单一事实卡/链接化；这些结果进入 `knowledge.health` JSON 报告的 `evidence` 与 `crossFile` 字段，并在知识页体检面板直接展示证据候选、重复路径与原文摘要；不自动改写用户知识卡（新增 1 个后端测试并扩展既有前端体检用例，测试 270→271）。
 
 ### 可维护性
 

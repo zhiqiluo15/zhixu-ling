@@ -4428,14 +4428,17 @@
     panel.replaceChildren();
     const hist = Array.isArray(report.historical) ? report.historical : [];
     const living = Array.isArray(report.living) ? report.living : [];
+    const evidence = Array.isArray(report.evidence) ? report.evidence : [];
+    const crossFile = Array.isArray(report.crossFile) ? report.crossFile : [];
     const warnings = Array.isArray(report.warnings) ? report.warnings : [];
     const applied = Array.isArray(report.applied) ? report.applied : [];
+    const hasFindings = hist.length > 0 || living.length > 0 || evidence.length > 0 || crossFile.length > 0 || warnings.length > 0;
     if (report.mode === 'apply') {
       panel.append(el('div', 'kb-health-head', `知识体检已写回 ${applied.length} 个文件（备份在笔记文件夹的 .knowledge-health-backups）`));
-    } else if (hist.length === 0 && living.length === 0) {
-      panel.append(el('div', 'kb-health-head', '知识体检完成：未发现过期候选。'));
+    } else if (!hasFindings) {
+      panel.append(el('div', 'kb-health-head', '知识体检完成：未发现过期或证据契约候选。'));
     } else {
-      panel.append(el('div', 'kb-health-head', `知识体检结果：历史快照候选 ${hist.length} 篇 · 活卡片候选 ${living.length} 篇`));
+      panel.append(el('div', 'kb-health-head', `知识体检结果：历史快照 ${hist.length} 篇 · 活卡片 ${living.length} 篇 · 证据候选 ${evidence.length} 张 · 重复主张 ${crossFile.length} 组`));
     }
     const addItem = (item, kind) => {
       const box = el('div', 'kb-health-item');
@@ -4454,6 +4457,29 @@
     };
     for (const item of hist) addItem(item, '历史快照');
     for (const item of living) addItem(item, '活卡片');
+    if (evidence.length > 0) {
+      panel.append(el('div', 'kb-health-head', `证据契约候选 ${evidence.length} 张（只提示，不自动改写）`));
+      for (const item of evidence) {
+        const box = el('div', 'kb-health-item');
+        box.append(el('div', 'kb-health-path', item.path || '（未知路径）'));
+        const issueText = (item.issues || [])
+          .map(issue => `${issue.rule}${issue.line ? `@L${issue.line}` : ''}: ${kbClip(issue.excerpt, 100)}`)
+          .join('；');
+        box.append(el('div', 'kb-health-meta', `证据契约 · ${issueText}`));
+        panel.append(box);
+      }
+    }
+    if (crossFile.length > 0) {
+      panel.append(el('div', 'kb-health-head', `跨卡重复主张 ${crossFile.length} 组（建议指定单一事实卡）`));
+      for (const group of crossFile) {
+        const box = el('div', 'kb-health-item');
+        const paths = (group.locations || []).map(location => `${location.path}${location.line ? `#L${location.line}` : ''}`).join(' ↔ ');
+        box.append(el('div', 'kb-health-path', paths || group.rule || '重复主张'));
+        if (group.reason) box.append(el('div', 'kb-health-meta', kbClip(group.reason, 220)));
+        if (group.excerpt) box.append(el('div', 'kb-health-edit', kbClip(group.excerpt, 180)));
+        panel.append(box);
+      }
+    }
     for (const warning of warnings) panel.append(el('div', 'kb-health-warn', `提示：${warning}`));
     const canApply = report.mode !== 'apply' && (
       hist.some(item => item.action === 'annotate') || living.some(item => (item.edits || []).length > 0)
@@ -4493,8 +4519,13 @@
         toast(`知识体检已写回 ${count} 个文件`);
         void refreshKnowledgeStatus();
         void runKnowledgeSearch($('kb-input').value);
-      } else if ((report.historical || []).length === 0 && (report.living || []).length === 0) {
-        toast('知识体检完成：未发现过期候选');
+      } else if (
+        (report.historical || []).length === 0
+        && (report.living || []).length === 0
+        && (report.evidence || []).length === 0
+        && (report.crossFile || []).length === 0
+      ) {
+        toast('知识体检完成：未发现过期或证据契约候选');
       }
     } catch (error) {
       const message = error.message || '未知错误';

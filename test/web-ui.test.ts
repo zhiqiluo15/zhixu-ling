@@ -1362,6 +1362,19 @@ test('knowledge tab health check renders a report and applies after confirmation
           edits: [{ find: '旧的 DSH 描述', replace: '新的描述', why: '已退役' }],
         }],
         historical: [{ path: '对话沉淀/旧.md', hits: [{ rule: 'retired-dsh-log', line: 1, excerpt: '旧快照' }], action: options.apply ? 'annotated' : 'annotate' }],
+        evidence: [{
+          path: '项目/审计结论.md',
+          issues: [{ rule: 'claim-evidence-missing', line: 9, excerpt: '覆盖率约 80%，并已全部实测' }],
+        }],
+        crossFile: [{
+          rule: 'duplicate-claim',
+          reason: '同一长主张在 2 张活卡片重复；应指定单一事实卡',
+          excerpt: '同一个跨卡片重复的确定性结论',
+          locations: [
+            { path: '项目/卡片甲.md', line: 12, excerpt: '同一个跨卡片重复的确定性结论' },
+            { path: '项目/卡片乙.md', line: 10, excerpt: '同一个跨卡片重复的确定性结论' },
+          ],
+        }],
         warnings: [],
         applied: options.apply ? ['项目/架构.md', '对话沉淀/旧.md'] : [],
       }
@@ -1378,13 +1391,19 @@ test('knowledge tab health check renders a report and applies after confirmation
     const panel = await waitFor(
       () => {
         const node = byId(window, 'kb-health-panel')
-        return !node.hidden && /历史快照候选 1 篇/.test(node.textContent || '') ? node : null
+        return !node.hidden && /历史快照 1 篇/.test(node.textContent || '') ? node : null
       },
       'health report rendered',
       10000,
     )
     assert.ok(panel.textContent?.includes('项目/架构.md'))
     assert.ok(panel.textContent?.includes('原：旧的 DSH 描述'))
+    assert.ok(panel.textContent?.includes('证据候选 1 张'))
+    assert.ok(panel.textContent?.includes('项目/审计结论.md'))
+    assert.ok(panel.textContent?.includes('claim-evidence-missing@L9'))
+    assert.ok(panel.textContent?.includes('跨卡重复主张 1 组'))
+    assert.ok(panel.textContent?.includes('项目/卡片甲.md#L12'))
+    assert.ok(panel.textContent?.includes('项目/卡片乙.md#L10'))
     const applyBtn = await waitFor(
       () => window.document.querySelector<HTMLButtonElement>('#kb-health-apply'),
       'apply button visible',
