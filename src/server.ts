@@ -257,6 +257,25 @@ export async function createGateway(
       distillDir: DISTILL_DIR,
     }
   }
+
+  /**
+   * 按需增量刷新索引：knowledge.status/search/ask 与启动后台共用。
+   * reindexAll 按 mtime+size 跳过未变源，在个人库规模下只是轻量元数据扫描；
+   * 新增 chunks 的向量回填异步 best-effort。扫描整体失败时退回当前 stats，
+   * 不让知识库刷新阻断检索本身。
+   */
+  const refreshKnowledgeIndex = (): void => {
+    if (!knowledge) return
+    try {
+      knowledge.reindexAll()
+      void knowledge.backfillEmbeddings().catch(() => {
+        // Ollama/向量层异常时 semantic 状态自行降级，关键词检索仍可用。
+      })
+    } catch (error) {
+      console.error('[zhixu-ling] knowledge incremental refresh failed:', error instanceof Error ? error.message : error)
+    }
+  }
+
   try {
     // 测试可显式注入 null/fake；未注入时按配置创建本机 Ollama provider（构造不联网，
     // 只在回填/查询时调用，Ollama 缺失会 best-effort 降级回关键词检索）。
@@ -273,8 +292,19 @@ export async function createGateway(
       vaultRoot: config.knowledgeVaultDir,
       embeddings: embeddingProvider,
     })
-    // 启动后后台补齐向量；无 pending 时这一步立即把语义状态收敛为 ready/disabled。
-    void knowledge.backfillEmbeddings()
+    // 启动后先增量扫描（网关关机期间可能新增会话/笔记），再后台补齐向量；
+    // 放在 setImmediate 不阻塞监听，单源损坏已在 reindexAll 内部隔离。
+    const knowledgeOnStartup = knowledge
+    setImmediate(() => {
+      try {
+        knowledgeOnStartup.reindexAll()
+        void knowledgeOnStartup.backfillEmbeddings().catch(() => {
+          // 语义层 best-effort：失败降级为纯关键词检索，不影响网关。
+        })
+      } catch (error) {
+        console.error('[zhixu-ling] knowledge startup refresh failed:', error instanceof Error ? error.message : error)
+      }
+    })
     // Phase 2: conversation → Markdown distillation into <vault>/对话沉淀.
     distill = new DistillService({
       sessionsRoot: join(config.dataDir, 'sessions'),
@@ -634,6 +664,8 @@ export async function createGateway(
         }
         case 'knowledge.status': {
           if (!knowledge || !distill) throw new ShellError('knowledge_unavailable', '本地知识库索引不可用（node:sqlite/FTS5 初始化失败）')
+          // 打开知识库/刷新状态时按需增量扫描，避免网关长期运行后索引停在旧快照。
+          refreshKnowledgeIndex()
           const localModels = await getLocalModels()
           sendTo(client, { type: 'result', reqId, ok: true, data: { ...knowledgeStatusData(), localModels } })
           return
@@ -651,7 +683,7 @@ export async function createGateway(
           const query = typeof msg.query === 'string' ? msg.query.trim() : ''
           if (!query) throw new ShellError('bad_query', '请输入要检索的问题或关键词')
           if (query.length > 500) throw new ShellError('bad_query', '检索内容过长（最多 500 字）')
-          knowledge.ensureIndexed()
+          refreshKnowledgeIndex()
           const limit = typeof msg.limit === 'number' && Number.isFinite(msg.limit) ? Math.trunc(msg.limit) : 10
           const hits = await knowledge.hybridSearch(query, limit)
           sendTo(client, { type: 'result', reqId, ok: true, data: { query, total: hits.length, hits: hits.map(publicKnowledgeHit) } })
@@ -662,7 +694,7 @@ export async function createGateway(
           const query = typeof msg.query === 'string' ? msg.query.trim() : ''
           if (query.length < 2) throw new ShellError('bad_query', '问题至少需要 2 个字符')
           if (query.length > 500) throw new ShellError('bad_query', '问题过长（最多 500 字）')
-          knowledge.ensureIndexed()
+          refreshKnowledgeIndex()
           const includeDistilled = config.knowledgeAskIncludeDistilled
           // Exclude auto-distilled snapshots at recall time (not after ranking) so
           // they cannot crowd out raw sessions or curated cards; explicit search

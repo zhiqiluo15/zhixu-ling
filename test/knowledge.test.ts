@@ -364,6 +364,73 @@ test('knowledge WS methods reindex/search/ask end-to-end with an injected cloud 
   }
 })
 
+test('knowledge status/search incrementally discover sessions and notes added after the initial index', async () => {
+  const env = await startGateway({})
+  try {
+    const sessionsRoot = join(env.dataDir, 'sessions')
+    const vaultDir = join(env.dir, 'vault')
+    mkdirSync(join(vaultDir, '项目'), { recursive: true })
+
+    // Establish an existing index first, exactly like a long-running installed gateway.
+    writeSession(sessionsRoot, 'base-sess', '初始会话', [
+      userEvent(1, '初始基座河马1001：备份窗口每周日运行。'),
+    ])
+    const client = await TestClient.authed(env)
+    try {
+      const baseline = await client.request('knowledge.reindex', { force: true })
+      assert.equal(baseline.ok, true)
+      assert.equal(baseline.data.sessions, 1)
+      assert.equal(baseline.data.documents, 0)
+
+      // New session + curated note arrive while the gateway keeps running; no manual reindex.
+      writeSession(sessionsRoot, 'late-sess', '迟到会话', [
+        userEvent(1, '雪貂星云独特编号7391：知识库应当在搜索时自动增量刷新。'),
+      ])
+      writeFileSync(
+        join(vaultDir, '项目', '增量卡片.md'),
+        '# 增量卡片\n\n铜铃铛独特暗号9527：打开知识库或直接搜索时就能发现新笔记。\n',
+      )
+
+      const status = await client.request('knowledge.status')
+      assert.equal(status.ok, true, JSON.stringify(status.error))
+      assert.equal(status.data.sessions, 2, 'status incrementally indexes a new session')
+      assert.equal(status.data.documents, 1, 'status incrementally indexes a new vault note')
+
+      const sessionSearch = await client.request('knowledge.search', { query: '雪貂星云独特编号7391', limit: 5 })
+      assert.equal(sessionSearch.ok, true, JSON.stringify(sessionSearch.error))
+      assert.ok(
+        sessionSearch.data.hits.some((h: { sessionId: string }) => h.sessionId === 'late-sess'),
+        'new session is searchable without a manual force reindex',
+      )
+
+      const noteSearch = await client.request('knowledge.search', { query: '铜铃铛独特暗号9527', limit: 5 })
+      assert.equal(noteSearch.ok, true, JSON.stringify(noteSearch.error))
+      assert.ok(
+        noteSearch.data.hits.some(
+          (h: { sessionId: string; path?: string }) =>
+            h.sessionId === 'vault:项目/增量卡片.md' && h.path === '项目/增量卡片.md',
+        ),
+        'new vault note is searchable without a manual force reindex',
+      )
+
+      // A source created after the last status call must still be picked up by search itself.
+      writeSession(sessionsRoot, 'late-sess-2', '更晚会话', [
+        userEvent(1, '海象灯塔全新暗号2026：搜索路径也要做增量扫描。'),
+      ])
+      const directSearch = await client.request('knowledge.search', { query: '海象灯塔全新暗号2026', limit: 5 })
+      assert.equal(directSearch.ok, true, JSON.stringify(directSearch.error))
+      assert.ok(
+        directSearch.data.hits.some((h: { sessionId: string }) => h.sessionId === 'late-sess-2'),
+        'search refreshes the index before querying even without a preceding status call',
+      )
+    } finally {
+      client.close()
+    }
+  } finally {
+    await env.cleanup()
+  }
+})
+
 test('knowledge.ask grounding gate never calls the cloud for scaffolding questions', async () => {
   const env = await startGateway({}, {
     // If the gate is wrong and reaches the cloud path, fail loudly instead of networking.
@@ -754,7 +821,7 @@ test('knowledge WS serves vault document hits with path and openDocument enforce
     try {
       const status0 = await client.request('knowledge.status')
       assert.equal(status0.ok, true)
-      assert.equal(status0.data.documents, 0)
+      assert.equal(status0.data.documents, 1, 'status incrementally indexes the note already present on disk')
       assert.equal(status0.data.vaultDir, vaultDir)
       assert.equal(status0.data.semantic.enabled, false)
       assert.equal(status0.data.semantic.state, 'disabled')

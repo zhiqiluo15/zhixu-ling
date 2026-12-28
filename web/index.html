@@ -4817,7 +4817,8 @@
   }
 
   function onKnowledgeShow() {
-    if (!kbUi.statusLoaded) void refreshKnowledgeStatus();
+    // 每次进入知识库都刷新状态：服务端 status 会按需增量扫描新会话与笔记。
+    void refreshKnowledgeStatus();
     setTimeout(() => { try { $('kb-input').focus(); } catch { /* hidden in jsdom */ } }, 0);
   }
 

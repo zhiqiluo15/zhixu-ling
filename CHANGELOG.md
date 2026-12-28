@@ -20,6 +20,7 @@
 ### 知识库治理
 
 - 知识体检新增只读「证据契约」报告：识别 `ttlDays` 过期、缺 `verified` 的 TTL 卡、空 `evidence` 字段，以及“覆盖率/逐行读完/全部实测”等强断言缺少 frontmatter `evidence` 的卡片；`zhixu-kind/card-kind/type: audit-snapshot|snapshot|audit-report` 归类为日期快照，只走快照标注而不交给本机模型改写。新增跨卡片重复长主张检测，输出重复位置以推动单一事实卡/链接化；这些结果进入 `knowledge.health` JSON 报告的 `evidence` 与 `crossFile` 字段，并在知识页体检面板直接展示证据候选、重复路径与原文摘要；不自动改写用户知识卡（新增 1 个后端测试并扩展既有前端体检用例，测试 270→271）。
+- 修复知识库索引不自动追新（v1.1.0 狗食 P2）：此前 `knowledge.status` 只读统计、`KnowledgeIndex.ensureIndexed()` 在首次建库后成为 no-op，网关长期运行期间新增的会话/笔记（真机即 12 月 28 日批量整理的 6 张卡片与 5 个新会话）必须手动「重建索引」才可检索。新增服务端 `refreshKnowledgeIndex()`：网关启动后 `setImmediate` 先做一次增量扫描，`knowledge.status`/`knowledge.search`/`knowledge.ask` 处理前按 mtime+size 增量 `reindexAll()` 并异步补齐向量；扫描整体失败时记录错误并退回当前 `stats()`，不阻断检索。前端每次进入知识库 tab 都刷新状态（不再仅首次加载），手动 force 重建按钮保留。新增运行中新增会话/笔记经 status 与 search 自动发现的回归 1 例，并把旧 vault WS 用例的首次 status 契约从 `documents=0` 更新为 `1`，测试 283→284；真机安装库已增量追平 42 会话 / 45 笔记 / 3034 chunks，向量 3034/3034、semantic `ready`。
 
 ### 可维护性
 
