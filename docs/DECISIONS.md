@@ -1,6 +1,6 @@
 # 智序之灵 设计决策记录（DECISIONS）
 
-> 记录“为什么这么做、放弃了什么、代价是什么、证据在哪”。最后核对：2026-12-28（D39 中断后一键继续；D38 前端可维护性门禁；D37 超长流式助手块原位追加与低频 Markdown 重排；D36 单仓全量公开与 v1.0.0 基线）。
+> 记录“为什么这么做、放弃了什么、代价是什么、证据在哪”。最后核对：2026-12-28（D40 知识卡证据契约与重复检测；D39 中断后一键继续；D38 前端可维护性门禁；D37 超长流式助手块原位追加与低频 Markdown 重排；D36 单仓全量公开与 v1.0.0 基线）。
 > 实现细节与导航见 [MAP.md](MAP.md)；运行维护见 [OPERATIONS.md](OPERATIONS.md)；限制汇总见 [已知限制.md](已知限制.md)；已被取代的决策全文见 [DECISIONS-ARCHIVE.md](DECISIONS-ARCHIVE.md)。
 
 格式：**背景 / 备选 / 决定 / 代价与边界 / 证据**。每条决策标题下第一行标明 **状态：生效 / 部分修订 / 已退役**（截至 2026-12-25）；已退役条目在主文件只留同编号短存根并链接归档文件，回答“现在怎么实现”时以现行条目、MAP 与源码为准。
@@ -380,3 +380,13 @@
 - **决定**：选 C。`lastTurnWasInterrupted(events)` 只检查最后一个 `turn_end.stopReason` 是否属于 `cancelled/canceled/error/interrupted`；`#continue-btn` 仅在会话空闲、未关闭且最后一轮异常收尾时出现。点击后发送一条对用户可见的固定提示，要求模型依据既有上下文、工具结果和未完成步骤从断点继续。不新增 WS 方法、不隐式注入用户消息、不自动循环续跑。
 - **代价与边界**：这是恢复入口而不是可靠的任务状态机；若模型自身没有保留待办清单，固定提示只能引导它从 transcript/上游上下文重建，不能保证精确恢复所有副作用或半途工具调用。按钮判断依赖 `turn_end` 落盘；进程在事件写入前硬崩溃时可能需要刷新/重开会话恢复状态。完整检查点、步骤级恢复、预算与自动续跑留待后续任务引擎。
 - **证据**：`web/index.html` 的 `lastTurnWasInterrupted()`/`updateContinueButton()`/`continueLastTask()`、`test/web-ui.test.ts` 的 `CANCELLED_REPLY` 端到端用例、`support/fake-acp.mjs` 夹具；真实会话 `9eb0e79e-af84-4006-9c73-22a9a09c60b2` 的 seq195–200 中断与人工“继续”记录、上游 `816893e2-…/session.v4.jsonl.zstd` 持久文件。
+
+## D40 知识卡先加只读证据契约与重复检测，不自动改写 Agent 产出的卡片（2026-12-28）
+
+> **状态：生效**（截至 2026-12-28）
+
+- **背景**：真实自审会话先转述过期卡片（4527 行/231 测试/req.risk/DSH 文案），纠正后又在 9 张新卡中重复同一批漂移结论，并把模型自评覆盖率、读取覆盖和当日易变数字写成带 `verified` 的长期知识；现有体检只查退役词、缺失 `verified` 和 180 天 TTL，无法识别“强断言无证据”“短 TTL 事实过期”“审计快照被当活事实”“跨卡重复”。
+- **备选**：A. 直接让体检模型自动补 evidence/合并/改写卡片；B. 只在文档中要求 Agent 以后写证据；C. 在确定性 `knowledge-health.mjs` 中新增只读 `evidence`/`crossFile` 报告和 `audit-snapshot` 分类，先暴露问题、形成稳定 schema 候选，不自动改正文。
+- **决定**：选 C。frontmatter 支持可选 `evidence`、`ttlDays` 与快照 kind；缺少 evidence 时，对覆盖率/逐行读完/全部实测等强断言报 `claim-evidence-missing`；TTL 过期或有 TTL 无 verified 报证据问题；`audit-snapshot/snapshot/audit-report` 与 `对话沉淀/` 一样按日期快照处理，不进入本机模型定点改写；跨卡归一化后的长主张在 ≥2 张活卡片重复时输出位置。WS 报告新增可选 `evidence`/`crossFile` 字段，旧客户端不受影响。
+- **代价与边界**：规则是候选信号而非语义裁判，可能误报修辞性“全部”；YAML 解析仍为轻量正则，不支持复杂嵌套；本轮不迁移/不修改智灵已写出的 57 张卡，也不强制所有旧卡立即带 evidence；尚未把证据契约接入写卡工具/系统提示，因此只能在体检时发现，不能从源头阻止弱证据卡片。自动合并、证据哈希复跑和写卡前拦截留待后续。
+- **证据**：`scripts/knowledge-health.mjs` 的 `parseEvidenceContract()`/`findDuplicateClaims()`、`src/knowledge-health.ts` 报告类型、`test/knowledge-health.test.ts` 新增用例；对真实 `T:\zhixu-ling\user\vault` 只读干跑得到 `evidenceCards=2`、`duplicateGroups=1`（前端精读卡 ↔ 源码精读卡），未写文件。

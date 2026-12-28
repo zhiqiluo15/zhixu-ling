@@ -160,13 +160,33 @@ function isHistoricalNote(relPath, content) {
   return /^---\r?\n[\s\S]*?zhixu-kind:\s*["']?conversation-distill/m.test(content)
 }
 
+/** 日期型审计/快照卡只代表某次核查，不按“当前活事实”交给模型改写。 */
+function isSnapshotNote(content) {
+  const frontmatter = content.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? ''
+  return /^(?:zhixu-kind|card-kind|type):\s*["']?(?:audit-snapshot|snapshot|audit-report)["']?\s*$/m.test(frontmatter)
+}
+
+function parseEvidenceContract(content) {
+  const frontmatter = content.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? ''
+  const verified = frontmatter.match(/^verified:\s*["']?(\d{4}-\d{2}-\d{2})/m)?.[1]
+  const ttlRaw = frontmatter.match(/^ttl(?:[-_]?days)?\s*:\s*["']?(\d+)["']?\s*$/im)?.[1]
+  const ttlDays = ttlRaw === undefined ? null : Number(ttlRaw)
+  const hasEvidenceField = /(?:^|\n)evidence:\s*(?:\S|\n\s+-\s+\S)/.test(frontmatter)
+  const evidenceEmpty = /(?:^|\n)evidence:\s*(?:\r?\n|$)/.test(frontmatter)
+  return { verified, ttlDays: Number.isFinite(ttlDays) ? ttlDays : null, hasEvidenceField, evidenceEmpty }
+}
+
+const STRONG_CLAIM_RE = /(?:覆盖率|覆盖度)[^\n]{0,16}\d{1,3}\s*%|\d{1,3}\s*%\s*(?:的)?(?:覆盖率|一手|通读|实测)|逐行(?:读完|通读)|全部(?:实测|通读|读完|核验)|所有表述[^\n]{0,12}查证过/i
+
 function stripFrontmatter(content) {
   return content.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, '')
 }
 
 export function scanNoteContent(content, { relPath, appRoot, pathExists = existsSync, today = beijingDay() }) {
   const hits = []
-  const historical = isHistoricalNote(relPath, content)
+  const evidenceIssues = []
+  const snapshot = isSnapshotNote(content)
+  const historical = snapshot || isHistoricalNote(relPath, content)
   const lines = content.split(/\r?\n/)
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
@@ -206,13 +226,96 @@ export function scanNoteContent(content, { relPath, appRoot, pathExists = exists
       }
     }
   }
+
+  const evidenceContract = parseEvidenceContract(content)
+  if (evidenceContract.ttlDays !== null) {
+    if (!evidenceContract.verified) {
+      evidenceIssues.push({
+        rule: 'evidence-verified-missing',
+        reason: `卡片声明 ttlDays=${evidenceContract.ttlDays}，但缺少 verified 日期，无法判断证据是否过期`,
+        line: 1,
+        excerpt: clip(relPath, 180),
+      })
+    } else {
+      const ageDays = Math.floor((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${evidenceContract.verified}T00:00:00Z`)) / 86_400_000)
+      if (Number.isFinite(ageDays) && ageDays > evidenceContract.ttlDays) {
+        evidenceIssues.push({
+          rule: 'evidence-ttl-expired',
+          reason: `证据核对日期 ${evidenceContract.verified} 已超过 ttlDays=${evidenceContract.ttlDays}（当前 ${ageDays} 天）`,
+          line: 1,
+          excerpt: clip(relPath, 180),
+        })
+      }
+    }
+  }
+  if (evidenceContract.evidenceEmpty) {
+    evidenceIssues.push({
+      rule: 'evidence-empty',
+      reason: 'frontmatter 的 evidence 字段为空；应写命令、文件#行、事件 seq 或哈希等可复核证据',
+      line: 1,
+      excerpt: clip(relPath, 180),
+    })
+  }
+
   const body = stripFrontmatter(content)
+  if (!evidenceContract.hasEvidenceField) {
+    for (let i = 0; i < lines.length; i++) {
+      if (STRONG_CLAIM_RE.test(lines[i])) {
+        evidenceIssues.push({
+          rule: 'claim-evidence-missing',
+          reason: '强结论/覆盖率/通读类表述缺少 frontmatter evidence 证据三元组；应降级为自述或补命令、文件行号、事件 seq/哈希',
+          line: i + 1,
+          excerpt: clip(lines[i].trim(), 180),
+        })
+        break
+      }
+    }
+  }
+
   return {
     relPath,
     historical,
+    snapshot,
     annotated: body.includes(ANNOTATION_MARK),
     hits: hits.filter(hit => !hit.excerpt.includes(ANNOTATION_MARK)),
+    evidenceIssues: evidenceIssues.filter(issue => !issue.excerpt.includes(ANNOTATION_MARK)),
   }
+}
+
+/** 找跨卡片逐字重复的长主张，防止同一份审计结论在多卡复制后各自过期。 */
+export function findDuplicateClaims(entries, { minLength = 28, maxIssues = 30 } = {}) {
+  const occurrences = new Map()
+  for (const entry of entries) {
+    if (entry.historical || entry.snapshot || entry.scan?.historical || entry.scan?.snapshot) continue
+    const body = stripFrontmatter(entry.content ?? '')
+    const lines = body.split(/\r?\n/)
+    for (let i = 0; i < lines.length; i++) {
+      const raw = lines[i].trim()
+      if (!raw || raw.startsWith('#') || raw.startsWith('|') || /^[-*_]{3,}$/.test(raw)) continue
+      const key = raw
+        .normalize('NFKC')
+        .toLowerCase()
+        .replace(/^[\s>*+\-]+/, '')
+        .replace(/[`*_~[\]()（）「」“”"'，。；：、,.!?！？]/g, '')
+        .replace(/\s+/g, '')
+      if (key.length < minLength) continue
+      if (!occurrences.has(key)) occurrences.set(key, [])
+      occurrences.get(key).push({ path: entry.relPath, line: i + 1, excerpt: clip(raw, 180) })
+    }
+  }
+  const issues = []
+  for (const locations of occurrences.values()) {
+    const paths = [...new Set(locations.map(item => item.path))]
+    if (paths.length < 2) continue
+    issues.push({
+      rule: 'duplicate-claim',
+      reason: `同一长主张在 ${paths.length} 张活卡片重复；应指定单一事实卡，其余卡片只保留链接`,
+      excerpt: locations[0].excerpt,
+      locations: locations.slice(0, 8),
+    })
+    if (issues.length >= maxIssues) break
+  }
+  return issues
 }
 
 function clip(text, max) {
@@ -331,15 +434,24 @@ async function main() {
   const notes = walkNotes(options.vaultRoot)
   const historical = []
   const living = []
+  const allEntries = []
   for (const abs of notes) {
     const relPath = relative(options.vaultRoot, abs).split(sep).join('/')
     const content = readFileSync(abs, 'utf8')
     const scan = scanNoteContent(content, { relPath, appRoot: options.appRoot, today: options.date })
-    if (scan.hits.length === 0) continue
     const entry = { abs, relPath, content, ...scan }
+    allEntries.push(entry)
+    if (scan.hits.length === 0) continue
     if (scan.historical) historical.push(entry)
     else living.push(entry)
   }
+  const evidence = allEntries
+    .filter(entry => entry.evidenceIssues.length > 0)
+    .map(entry => ({
+      path: entry.relPath,
+      issues: entry.evidenceIssues.map(issue => ({ rule: issue.rule, line: issue.line, excerpt: issue.excerpt })),
+    }))
+  const crossFile = findDuplicateClaims(allEntries)
   const facts = living.length > 0 && !options.noModel ? collectFacts(options.appRoot) : ''
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
   const report = {
@@ -349,6 +461,8 @@ async function main() {
     model: options.noModel ? null : options.model,
     living: [],
     historical: [],
+    evidence: [],
+    crossFile: [],
     warnings: [],
     applied: [],
   }
@@ -414,6 +528,9 @@ async function main() {
     report.living.push(item)
   }
 
+  report.evidence = evidence
+  report.crossFile = crossFile
+
   if (options.json) {
     console.log(JSON.stringify(report, null, 2))
     return
@@ -437,6 +554,18 @@ async function main() {
         console.log(`    · 原文：${clip(edit.find.replace(/\s+/g, ' '), 120)}`)
         console.log(`      改为：${clip(edit.replace.replace(/\s+/g, ' '), 120)}${edit.why ? `（${edit.why}）` : ''}`)
       }
+    }
+  }
+  if (report.evidence.length > 0) {
+    console.log(`证据契约候选（不自动改写）：${report.evidence.length} 张卡`)
+    for (const item of report.evidence) {
+      console.log(`  - ${item.path} ${item.issues.map(issue => issue.rule).join(',')}`)
+    }
+  }
+  if (report.crossFile.length > 0) {
+    console.log(`跨卡重复主张（应合并/单源链接）：${report.crossFile.length} 组`)
+    for (const item of report.crossFile) {
+      console.log(`  - ${item.rule}: ${item.locations.map(location => location.path).join(' ↔ ')}`)
     }
   }
   for (const warning of report.warnings) console.warn(`[warn] ${warning}`)

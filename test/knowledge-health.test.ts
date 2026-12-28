@@ -198,3 +198,65 @@ test('knowledge.health WS validates apply and forwards vault/model options to th
     await env.cleanup()
   }
 })
+
+test('knowledge-health reports evidence TTL, unsupported certainty claims, snapshots and duplicate claims', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'zhixu-khealth-evidence-'))
+  try {
+    const vault = join(dir, 'vault')
+    const appRoot = join(dir, 'app')
+    mkdirSync(join(vault, '项目'), { recursive: true })
+    mkdirSync(appRoot, { recursive: true })
+
+    writeFileSync(join(vault, '项目', '审计结论.md'), [
+      '---',
+      'title: "审计结论"',
+      'verified: "2026-12-01"',
+      'ttlDays: 7',
+      '---',
+      '',
+      '# 审计结论',
+      '',
+      '本轮行为层覆盖率约 80%，并已全部实测和逐行读完。',
+      '',
+    ].join('\n'))
+
+    const repeated = '- 同一个跨卡片重复的确定性结论：maxWsPayloadBytes 在代码兜底、示例配置和 MAP 中口径不同。'
+    writeFileSync(join(vault, '项目', '卡片甲.md'), `---\nverified: "2026-12-28"\n---\n\n# 甲\n\n${repeated}\n`)
+    writeFileSync(join(vault, '项目', '卡片乙.md'), `---\nverified: "2026-12-28"\n---\n\n# 乙\n\n${repeated}\n`)
+
+    writeFileSync(join(vault, '项目', '审计快照.md'), [
+      '---',
+      'title: "审计快照"',
+      'zhixu-kind: audit-snapshot',
+      'verified: "2026-12-28"',
+      '---',
+      '',
+      '# 快照',
+      '',
+      '旧快照提到 telemetry.ts 与 dsh-session-log。',
+      '',
+    ].join('\n'))
+
+    const result = await runScript(['--user-root', dir, '--vault', vault, '--app-root', appRoot, '--no-model', '--json', '--date', '2026-12-28'])
+    assert.equal(result.status, 0, result.stderr)
+    const report = JSON.parse(result.stdout)
+
+    const evidencePaths = new Map(report.evidence.map((item: { path: string; issues: Array<{ rule: string }> }) => [item.path, item.issues.map(issue => issue.rule)]))
+    assert.deepEqual(evidencePaths.get('项目/审计结论.md'), ['evidence-ttl-expired', 'claim-evidence-missing'])
+    assert.equal(evidencePaths.has('项目/卡片甲.md'), false, '普通事实卡没有强断言时不应被证据契约误报')
+
+    assert.equal(report.crossFile.length, 1)
+    assert.equal(report.crossFile[0].rule, 'duplicate-claim')
+    assert.deepEqual(
+      report.crossFile[0].locations.map((location: { path: string }) => location.path).sort((a: string, b: string) => a.localeCompare(b, 'zh')),
+      ['项目/卡片甲.md', '项目/卡片乙.md'],
+    )
+
+    const snapshot = report.historical.find((item: { path: string }) => item.path === '项目/审计快照.md')
+    assert.ok(snapshot, 'audit-snapshot 应作为历史/快照类候选，不进入活卡片模型改写')
+    assert.equal(snapshot.action, 'annotate')
+    assert.ok(snapshot.hits.some((hit: { rule: string }) => hit.rule === 'retired-dsh-log'))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

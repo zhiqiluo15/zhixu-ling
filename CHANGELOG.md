@@ -8,6 +8,10 @@
 
 - 新增中断后的「继续上次任务」入口：当最后一轮以 `cancelled`/`canceled`/`error`/`interrupted` 收尾时，composer 显示 `#continue-btn`；点击发送固定的可见续跑提示，要求模型基于已有上下文、工具结果和未完成步骤从断点继续，仍复用既有 `session.prompt`、ACP `session/resume` 与冷启动摘要链路，不新增协议方法。正常完成的新一轮、运行中或已关闭会话不显示该按钮；`support/fake-acp.mjs` 新增 `CANCELLED_REPLY` 夹具，`web-ui.test.ts` 补端到端回归。
 
+### 知识库治理
+
+- 知识体检新增只读「证据契约」报告：识别 `ttlDays` 过期、缺 `verified` 的 TTL 卡、空 `evidence` 字段，以及“覆盖率/逐行读完/全部实测”等强断言缺少 frontmatter `evidence` 的卡片；`zhixu-kind/card-kind/type: audit-snapshot|snapshot|audit-report` 归类为日期快照，只走快照标注而不交给本机模型改写。新增跨卡片重复长主张检测，输出重复位置以推动单一事实卡/链接化；这些结果进入 `knowledge.health` JSON 报告的 `evidence` 与 `crossFile` 字段，不自动改写用户知识卡（新增 1 个测试，测试 270→271）。
+
 ### 可维护性
 
 - 修复自我审计发现的已核实漂移：移除无静态元素对应的 `$('credential-status')` 死分支；设置按钮 tooltip 从「配置 DeepSeek API Key」改为覆盖五家厂商与应用选项；`frontend-hygiene.test.ts` 新增静态 `$('id')` 引用门禁与旧文案/继续入口断言。同步修正 MAP 的 `maxWsPayloadBytes` 代码兜底与示例模板口径、`session.load.beforeSeq/limit` 分页、`note.kind` 清单、OPERATIONS 图片粘贴说明和易过期硬编码测试数；DECISIONS D5 标记为被 D23 部分修订（测试 268→270）。

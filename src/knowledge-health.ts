@@ -34,6 +34,24 @@ export interface KnowledgeHealthItem {
   edits?: KnowledgeHealthEdit[]
 }
 
+export interface KnowledgeHealthEvidenceIssue {
+  rule: string
+  line?: number
+  excerpt: string
+}
+
+export interface KnowledgeHealthEvidenceItem {
+  path: string
+  issues: KnowledgeHealthEvidenceIssue[]
+}
+
+export interface KnowledgeHealthCrossFileIssue {
+  rule: string
+  reason: string
+  excerpt: string
+  locations: Array<{ path: string; line: number; excerpt: string }>
+}
+
 export interface KnowledgeHealthReport {
   vault: string
   date: string
@@ -41,6 +59,8 @@ export interface KnowledgeHealthReport {
   model: string | null
   living: KnowledgeHealthItem[]
   historical: KnowledgeHealthItem[]
+  evidence?: KnowledgeHealthEvidenceItem[]
+  crossFile?: KnowledgeHealthCrossFileIssue[]
   warnings: string[]
   applied: string[]
 }
