@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
-  "releaseNotes": "首个公开基线版本。智灵（桌面壳 + 本地网关 + 单文件前端）、智序自有层源码 zhixu/ 与预构建 runtime（vendor/）同仓发布；位置与地图、自判开关、影子策略、智者作为实验特性一并公开，默认关闭或标注实验。",
-  "releasePage": "https://github.com/zhiqiluo15/zhixu-ling/releases/tag/v1.0.0"
+  "version": "1.1.0",
+  "releaseNotes": "智序之灵 v1.1.0 候选稳定增量：\n- 长流式回复原位更新与低频 Markdown 重排，降低超长回复卡顿。\n- 中断/取消/出错后支持一键继续上次任务。\n- 知识体检增加证据契约、TTL/快照分类与跨卡片重复主张展示。\n- 新增前端热刷新、重启前空闲预检和网关原地重启，本机迭代与恢复更顺。\n- 修复 NSIS 干净安装后的安装清单完整性检查，补齐安装/升级/卸载验收。\n- 全量 283 个自动化测试通过，真实智序 9 步冒烟与隔离安装桌面冒烟通过。",
+  "releasePage": "https://github.com/zhiqiluo15/zhixu-ling/releases/tag/v1.1.0"
 }

@@ -2,7 +2,7 @@
 
 一个自用的本地桌面外壳 + 网关，把上游智序（`@zhixu/harness`，通过 ACP 通信）包装成好用的桌面聊天客户端：多会话、流式转录、审批弹窗、权限档位、状态栏（上下文/缓存/速度/余额/今日与本次对话耗费）、本地知识库、主题与数据安全边界。
 
-> **状态：v1.0.0（2026-12-26 定版，Windows；未签名）**——首个公开基线版本。此前开发期的全部能力（含位置与地图、自判开关、影子策略、智者）合并为这一个版本；本仓库即完整源码，不再有内测/公开裁剪之分。其中四个能力标注为**实验特性**，行为可能调整，见下文「实验特性」。已知限制见 [docs/已知限制.md](docs/已知限制.md)。
+> **状态：主干版本 `1.1.0`（2026-12-29 候选收口，Windows；未签名）；最新公开 Release 仍以 [Releases](https://github.com/zhiqiluo15/zhixu-ling/releases) 页面为准（当前公开基线为 `v1.0.0`）。**——`v1.0.0` 是首个公开基线版本；`1.1.0` 候选在同一 v1 架构内追加性能、恢复、知识体检、本机热更新/网关重启与发布验收改进。此前开发期的全部能力（含位置与地图、自判开关、影子策略、智者）合并在本仓库完整源码中；其中四个能力标注为**实验特性**，行为可能调整，见下文「实验特性」。已知限制见 [docs/已知限制.md](docs/已知限制.md)。
 
 ## 镜像
 
@@ -30,11 +30,11 @@
 
 ### 方式 A：安装包（推荐）
 
-从 [Releases 最新版](https://github.com/zhiqiluo15/zhixu-ling/releases/latest) 下载安装包（当前版本 **v1.0.0**，文件名为 `zhixu-ling-v1.0.0-setup.exe`；历史版本见 [全部 Release](https://github.com/zhiqiluo15/zhixu-ling/releases)）。包内自带 Node 24 与智序运行时，不需要预装 Node，也不需要 `git clone`。
+从 [Releases 最新版](https://github.com/zhiqiluo15/zhixu-ling/releases/latest) 下载安装包（文件名为 `zhixu-ling-v<版本>-setup.exe`；主干当前为 `1.1.0` 候选，正式 Release 资产与历史版本见 [全部 Release](https://github.com/zhiqiluo15/zhixu-ling/releases)）。包内自带 Node 24 与智序运行时，不需要预装 Node，也不需要 `git clone`。
 
-- **未签名**：安装包未做代码签名，Windows SmartScreen 会提示「未知发布者」。请先核对校验值，再选择「更多信息 → 仍要运行」：
+- **未签名**：安装包未做代码签名，Windows SmartScreen 会提示「未知发布者」。请先核对 Release 页给出的 `.sha256.txt` 校验值，再选择「更多信息 → 仍要运行」：
   ```powershell
-  Get-FileHash .\zhixu-ling-v1.0.0-setup.exe -Algorithm SHA256
+  Get-FileHash .\zhixu-ling-v<版本>-setup.exe -Algorithm SHA256
   ```
   与 Release 页给出的 SHA-256（同名 `.sha256.txt`）比较一致后再运行。
 - 安装为 NSIS per-user，无需管理员权限，默认装到 `%LOCALAPPDATA%\Programs\zhixu-ling`，创建桌面与开始菜单快捷方式。
