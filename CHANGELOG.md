@@ -4,6 +4,8 @@
 
 ## [1.1.0] - 2026-12-29
 
+> 状态：主干候选已完成本地全量测试、真实上游冒烟、正式 LZMA 安装包隔离安装/桌面冒烟/卸载验收与本机安装版同步；**尚未打 tag、发布 GitHub/Gitee Release 或上传资产**。公开更新通道 `updates.json` 在正式发布前仍保持 `1.0.0`，避免旧版提前看到不存在的 Release。
+
 ### 热更新
 
 - 落地前端热更新第一阶段：新增认证 WS `ui.reload`，网关仅在没有运行轮次时向所有已认证窗口广播刷新；`scripts/reload-ui.mjs` 从用户根 `config.json` 与 `dataDir/token` 解析端口/令牌并发送该方法。`sync-installed.ps1` 新增 `-WebOnly [-NoReload] [-UserRoot <dir>]`，只镜像 `web/`、重建 `install-manifest.json` 并触发热刷新，不停止网关或替换 `src/`/Rust/runtime。前端收到事件后暂存未发送草稿到 `sessionStorage`，再延迟重载并在初始化时恢复；活动轮次期间拒绝广播，避免打断任务（新增 `ui-reload.test.ts` 2 例、扩展 `web-ui.test.ts` 与 `sync-installed.test.ts`，测试 271→275；决策 D41）。
