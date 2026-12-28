@@ -1684,6 +1684,63 @@ test('older sessions inherit the newest five-provider model catalog on session.l
   })
 })
 
+test('an old session pinned to a delisted Kimi model migrates to the Kimi default on load', async () => {
+  await withProviderEnv({
+    DEEPSEEK_API_KEY: 'sk-test-deepseek',
+    KIMI_API_KEY: 'sk-test-kimi',
+  }, async () => {
+    const env = await startGateway({ upstreamEnv: { FAKE_ACP_PROVIDERS: '1' } })
+    const client = await TestClient.authed(env)
+    try {
+      const freshId = await createSession(client, env.workspace)
+      const freshMeta = JSON.parse(readFileSync(join(env.dataDir, 'sessions', freshId, 'meta.json'), 'utf8')) as {
+        configOptions: ConfigOption[]
+      }
+      const freshModel = freshMeta.configOptions.find(option => option.id === 'model')
+      assert.ok(freshModel)
+
+      // 模拟升级前留下的旧会话：目录已是当代 Kimi 组，但 currentValue 仍钉在已下架的 k2.7-code。
+      const oldId = '22222222-2222-4222-8222-222222222222'
+      const oldDir = join(env.dataDir, 'sessions', oldId)
+      mkdirSync(oldDir, { recursive: true })
+      writeFileSync(join(oldDir, 'meta.json'), JSON.stringify({
+        id: oldId,
+        workspace: env.workspace,
+        title: 'old-kimi',
+        createdAt: 1,
+        updatedAt: 1,
+        upstreamSessionId: null,
+        configOptions: [{
+          ...freshModel,
+          currentValue: '["moonshotai-cn","kimi-k2.7-code"]',
+        }],
+        needsSummary: false,
+        closed: false,
+      }))
+
+      const loaded = await client.request('session.load', { sessionId: oldId })
+      assert.equal(loaded.ok, true, `session.load failed: ${JSON.stringify(loaded.error)}`)
+      const loadedModel = (loaded.data.configOptions as ConfigOption[]).find(option => option.id === 'model')
+      assert.equal(loadedModel?.currentValue, '["moonshotai-cn","kimi-k3.2-flash"]')
+      const kimiGroup = (loadedModel?.options as Array<{ group: string; options: Array<{ value: string }> }>)
+        .find(group => group.group === 'moonshotai-cn')
+      assert.ok(kimiGroup, 'Kimi group should remain')
+      assert.deepEqual(kimiGroup.options.map(choice => choice.value), [
+        '["moonshotai-cn","kimi-k3.1-pro"]',
+        '["moonshotai-cn","kimi-k3.2-flash"]',
+      ])
+
+      // 迁移结果落盘，重启/再次加载不会回退到下架模型。
+      const stored = JSON.parse(readFileSync(join(oldDir, 'meta.json'), 'utf8')) as { configOptions: ConfigOption[] }
+      const storedModel = stored.configOptions.find(option => option.id === 'model')
+      assert.equal(storedModel?.currentValue, '["moonshotai-cn","kimi-k3.2-flash"]')
+    } finally {
+      client.close()
+      await env.cleanup()
+    }
+  })
+})
+
 test('concurrent requests during upstream startup wait for resume instead of hitting unknown session', async () => {
   const env = await startGateway({ upstreamEnv: { FAKE_ACP_START_DELAY_MS: '250' } })
   const client = await TestClient.authed(env)

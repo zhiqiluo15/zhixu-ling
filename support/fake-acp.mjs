@@ -86,7 +86,10 @@ function defaultConfigOptions() {
           {
             group: 'moonshotai-cn',
             name: 'Kimi',
-            options: [{ value: '["moonshotai-cn","kimi-k2.7-code"]', name: 'Kimi K2.7 Code' }],
+            options: [
+              { value: '["moonshotai-cn","kimi-k3.1-pro"]', name: 'Kimi K3.1 Pro' },
+              { value: '["moonshotai-cn","kimi-k3.2-flash"]', name: 'Kimi K3.2 Flash' },
+            ],
           },
           {
             group: 'tencent-tokenhub',

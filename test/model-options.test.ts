@@ -11,6 +11,7 @@ import {
   normalizeConfigOptions,
   preferredModelValue,
   providerForModelValue,
+  replacementModelValue,
   VISIBLE_PROVIDER_MODELS,
 } from '../src/model-options.ts'
 
@@ -212,7 +213,7 @@ function fourProviderOption(): ConfigOption {
       {
         group: 'moonshotai-cn',
         name: 'Kimi',
-        options: [{ value: '["moonshotai-cn","kimi-k2.7-code"]', name: 'Kimi K2.7 Code' }],
+        options: [{ value: '["moonshotai-cn","kimi-k3.2-flash"]', name: 'Kimi K3.2 Flash' }],
       },
       {
         group: 'tencent-tokenhub',
@@ -232,7 +233,7 @@ test('preferredModelValue maps each 智心 provider to its default model and fal
   assert.equal(preferredModelValue([option], 'minimax'), '["minimax-cn","MiniMax-M3.1-Flash"]')
   // GLM 目录只有 glm-5.4 时回退到该厂商第一个可用模型。
   assert.equal(preferredModelValue([option], 'glm'), '["zai-coding-cn","glm-5.4"]')
-  assert.equal(preferredModelValue([option], 'kimi'), '["moonshotai-cn","kimi-k2.7-code"]')
+  assert.equal(preferredModelValue([option], 'kimi'), '["moonshotai-cn","kimi-k3.2-flash"]')
   assert.equal(preferredModelValue([option], 'tencent'), '["tencent-tokenhub","hy4-flash"]')
   assert.equal(DEFAULT_PROVIDER_MODELS.minimax.provider, 'minimax-cn')
   assert.equal(DEFAULT_PROVIDER_MODELS.tencent.provider, 'tencent-tokenhub')
@@ -271,7 +272,7 @@ test('filterConfigOptionsByProviders hides providers without keys and keeps unkn
   assert.equal(providerForModelValue('["fake","fake-model"]'), null)
 })
 
-/** 与 support/fake-acp.mjs 同款的五家全量目录（18 个模型）+ 一个未知 provider 组。 */
+/** 与智序 patch 同款的五家全量目录（20 个模型，含 D46 两个新型号）+ 一个未知 provider 组。 */
 function fullCatalogOption(): ConfigOption {
   const group = (provider: string, name: string, models: Array<[string, string]>): Record<string, unknown> => ({
     group: provider,
@@ -350,7 +351,6 @@ test('filterConfigOptionsByProviders trims each known provider group to its repr
     '["zai-coding-cn","glm-5.4"]',
   ])
   assert.deepEqual(groups[3].options.map(choice => choice.value), [
-    '["moonshotai-cn","kimi-k2.7-code"]',
     '["moonshotai-cn","kimi-k3.1-pro"]',
     '["moonshotai-cn","kimi-k3.2-flash"]',
   ])
@@ -360,8 +360,8 @@ test('filterConfigOptionsByProviders trims each known provider group to its repr
   ])
   // 未知 provider 不受白名单影响。
   assert.equal(groups[5].options.length, 2)
-  // 五家已知厂商共保留 12 个代表模型（含 2026-12-29 接入的两个新型号）；被砍掉的旧型号不再出现。
-  assert.equal(groups.slice(0, 5).reduce((count, item) => count + item.options.length, 0), 12)
+  // 五家已知厂商共保留 11 个代表模型（D46 接入两个新型号；同日按用户决定移除将下架的 K2 系列）；被砍掉的旧型号不再出现。
+  assert.equal(groups.slice(0, 5).reduce((count, item) => count + item.options.length, 0), 11)
   const allValues = groups.flatMap(item => item.options.map(choice => choice.value))
   for (const added of ['MiniMax-M4-Highspeed"', 'kimi-k3.2-flash"']) {
     assert.equal(allValues.some(value => value.includes(added)), true, `${added} should be visible`)
@@ -372,6 +372,7 @@ test('filterConfigOptionsByProviders trims each known provider group to its repr
     'MiniMax-M3"',
     'glm-5.3"',
     'kimi-k2.6"',
+    'kimi-k2.7-code"',
     'kimi-k2.7-code-highspeed"',
     'kimi-k3"',
     'kimi-k3.1-pro-highspeed"',
@@ -426,4 +427,36 @@ test('every provider default model is itself visible', () => {
       `${id} 默认模型 ${target.model} 必须在 VISIBLE_PROVIDER_MODELS 中`,
     )
   }
+})
+
+test('replacementModelValue migrates a delisted model within the same provider', () => {
+  const all = new Set(DEFAULT_PROVIDER_IDS)
+  const filtered = filterConfigOptionsByProviders([fullCatalogOption()], all)
+
+  // 五家 Key 全配时，下架的 k2.7-code 必须迁到 Kimi 同厂新默认，而不是跨厂商跳到 DeepSeek。
+  assert.equal(
+    replacementModelValue(filtered, '["moonshotai-cn","kimi-k2.7-code"]', all),
+    '["moonshotai-cn","kimi-k3.2-flash"]',
+  )
+  // 只配 Kimi 一家时同样留在 Kimi。
+  assert.equal(
+    replacementModelValue(filtered, '["moonshotai-cn","kimi-k2.7-code"]', new Set(['kimi'])),
+    '["moonshotai-cn","kimi-k3.2-flash"]',
+  )
+  // MiniMax 旧默认 M3（已被白名单隐藏）迁到同厂默认 M3.1-Flash。
+  assert.equal(
+    replacementModelValue(filtered, '["minimax-cn","MiniMax-M3"]', all),
+    '["minimax-cn","MiniMax-M3.1-Flash"]',
+  )
+  // 原厂商未配置 Key 时回退到第一个已配置厂商的默认（DeepSeek）。
+  assert.equal(
+    replacementModelValue(filtered, '["minimax-cn","MiniMax-M3"]', new Set(['deepseek', 'kimi'])),
+    '["deepseek-official","deepseek-flash"]',
+  )
+  // 无记忆值或无法解析的厂商：按厂商顺序选默认。
+  assert.equal(replacementModelValue(filtered, null, all), '["deepseek-official","deepseek-flash"]')
+  assert.equal(
+    replacementModelValue(filtered, '["fake","fake-model"]', all),
+    '["deepseek-official","deepseek-flash"]',
+  )
 })

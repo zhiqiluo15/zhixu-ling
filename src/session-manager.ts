@@ -12,10 +12,10 @@ import { ensureHostPrompt, existingPromptFile, ORG_POLICY_FILE, USER_PROMPT_FILE
 import { normalizeZhixuSessionEvent, supportsZhixuExt } from './zhixu-ext.ts'
 import { configuredModelProviders } from './credentials.ts'
 import {
-  chooseModelValue,
   filterConfigOptionsByProviders,
   normalizeConfigOptions,
   providerForModelValue,
+  replacementModelValue,
 } from './model-options.ts'
 import { normalizeUpdate } from './normalize.ts'
 import { normalizePromptImages, translateImageRejection } from './prompt-images.ts'
@@ -254,7 +254,9 @@ export class SessionManager {
 
   /**
    * 按当前已配置 Key 过滤模型目录：没有对应厂商 Key 的模型组不出现；新建会话优先沿用上次选的模型，
-   * 否则用第一个已配置厂商的默认模型；已有会话在当前模型不可用时同样回退。返回的 modelToApply 用于同步上游选择。
+   * 否则用第一个已配置厂商的默认模型；已有会话在当前模型不可用时优先迁到同厂商当代默认
+   * （如 Kimi K2 下架后迁 k3.2-flash，而不是跨厂商跳到 DeepSeek），原厂商不可用再按厂商顺序回退。
+   * 返回的 modelToApply 用于同步上游选择。
    */
   private resolveModelConfig(
     full: ConfigOption[],
@@ -272,10 +274,10 @@ export class SessionManager {
       if (this.lastModelValue && catalogHasValue(model.options, this.lastModelValue)) {
         target = this.lastModelValue
       } else {
-        target = chooseModelValue(filtered, configured)
+        target = replacementModelValue(filtered, this.lastModelValue, configured)
       }
     } else if (!catalogHasValue(model.options, current)) {
-      target = chooseModelValue(filtered, configured)
+      target = replacementModelValue(filtered, typeof current === 'string' ? current : null, configured)
     }
     if (target === null || String(target) === String(current)) {
       return { options: filtered, modelToApply: null }

@@ -152,14 +152,15 @@ export const DEFAULT_PROVIDER_MODELS: Readonly<Record<DefaultProviderId, { provi
   deepseek: { provider: 'deepseek-official', model: 'deepseek-flash' },
   minimax: { provider: 'minimax-cn', model: 'MiniMax-M3.1-Flash' },
   glm: { provider: 'zai-coding-cn', model: 'glm-5.3-flash' },
-  kimi: { provider: 'moonshotai-cn', model: 'kimi-k2.7-code' },
+  kimi: { provider: 'moonshotai-cn', model: 'kimi-k3.2-flash' },
   tencent: { provider: 'tencent-tokenhub', model: 'hy4-flash' },
 }
 
 /**
  * 每家厂商在模型下拉里保留的代表模型（2026-12-29 按五家线上 GET /models 实测目录精简；
- * 同日接入智序薄覆盖的两个新型号）：一般是「高性价比默认档 + 旗舰/特化档」，MiniMax/Kimi
- * 各保留三个有明确分工的当代型号。这是网关展示层白名单——只裁剪 ACP 下发的选项，
+ * 同日接入智序薄覆盖的两个新型号，并按用户「快下架的直接不收」移除计划 12 月底下线的
+ * Kimi K2 系列、Kimi 默认迁 k3.2-flash）：一般是「高性价比默认档 + 旗舰/特化档」，
+ * MiniMax 保留三个有明确分工的当代型号，Kimi 保留 Flash + Pro 两个。这是网关展示层白名单——只裁剪 ACP 下发的选项，
  * 不改冻结的上游 pi-ai 目录，也不删 pricing.json 里的历史价格（旧模型账单/用量仍可计价）。
  * 未登记的 provider 原样保留；已登记厂商若白名单在其组内零命中（上游换代/目录异常）则
  * fail-open 保留整组，避免下拉被清空把用户锁死。新增上游模型需先在智序 patch/目录声明，再扩这里。
@@ -168,7 +169,9 @@ export const VISIBLE_PROVIDER_MODELS: Readonly<Record<DefaultProviderId, readonl
   deepseek: ['deepseek-flash', 'deepseek-v4-pro'],
   minimax: ['MiniMax-M3.1-Flash', 'MiniMax-M4', 'MiniMax-M4-Highspeed'],
   glm: ['glm-5.3-flash', 'glm-5.4'],
-  kimi: ['kimi-k2.7-code', 'kimi-k3.1-pro', 'kimi-k3.2-flash'],
+  // K2 系列（k2.6/k2.7-code/k2.7-code-highspeed）官方计划 2026-12 底下线，按用户决定不收；
+  // 默认是 k3.2-flash（见 DEFAULT_PROVIDER_MODELS），k3.1-pro 为旗舰档。
+  kimi: ['kimi-k3.1-pro', 'kimi-k3.2-flash'],
   tencent: ['hy4-flash', 'hy4'],
 }
 
@@ -313,6 +316,27 @@ export function filterVisibleModels(options: readonly ConfigOption[]): ConfigOpt
     }
     return changed ? { ...option, options: next } : option
   })
+}
+
+/**
+ * 已记住/当前的模型值失效（被展示白名单下架、厂商 Key 移除等）时的迁移选择：
+ * 优先留在原厂商并取其当代默认（或该组首个可用模型），避免五家 Key 全配时把 Kimi 旧会话
+ * 静默跳到 DeepSeek；原厂商不可用（无 Key/整组消失）时再按厂商顺序选第一个已配置厂商。
+ */
+export function replacementModelValue(
+  options: readonly ConfigOption[],
+  staleValue: string | null | undefined,
+  configured: ReadonlySet<DefaultProviderId>,
+): string | null {
+  if (staleValue) {
+    const route = parseModelValue(staleValue)
+    const providerId = route ? providerIdForRoute(route.provider) : null
+    if (providerId && configured.has(providerId)) {
+      const sameProvider = preferredModelValue(options, providerId)
+      if (sameProvider) return sameProvider
+    }
+  }
+  return chooseModelValue(options, configured)
 }
 
 /** 从已过滤的选项里按厂商顺序选一个可用模型值（首次使用/回退）；都没有时返回 null。 */
