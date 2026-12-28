@@ -384,6 +384,7 @@
   .msg.assistant:hover .msg-copy, .msg-copy:focus-visible { opacity: 1; }
   .msg-copy:hover { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
   .bubble.md { white-space: normal; line-height: 1.7; }
+  .bubble.md .md-stream-tail { white-space: pre-wrap; }
   .bubble.md .md-p { margin: 0 0 10px; }
   .bubble.md .md-p:last-child { margin-bottom: 0; }
   .bubble.md .md-list { margin: 4px 0 10px; padding-left: 20px; }
@@ -2518,6 +2519,7 @@
 
   async function loadSession(id) {
     cancelScheduledTranscriptRender();
+    resetAssistantStreamState();
     try {
       const data = await request('session.load', { sessionId: id });
       state.currentId = id;
@@ -2586,6 +2588,11 @@
     if (!state.current || state.current.id !== msg.sessionId) return;
     const cur = state.current;
     cur.events.push({ seq: msg.seq, ts: msg.ts, event });
+    if (event.type === 'text') markAssistantStreamActive(event);
+    if (event.type === 'turn_start' || event.type === 'turn_end' || event.type === 'error'
+      || (event.type === 'status' && event.status !== 'running')) {
+      clearAssistantStreamActive();
+    }
     if (event.type === 'config') cur.configOptions = event.configOptions;
     if (event.type === 'usage') cur.usage = event;
     if (event.type === 'approval_request') cur.pendingApprovals.set(event.requestId, event);
@@ -3469,6 +3476,102 @@
     renderTranscript();
   }
 
+  // Long replies stay as one persistent assistant node. Short replies keep live Markdown on every
+  // coalesced paint; once a reply is long, paints append raw text cheaply and reparse Markdown at
+  // a low frequency and once on turn end.
+  const ASSISTANT_DRAFT_MIN_CHARS = 6000;
+  const ASSISTANT_MARKDOWN_REFRESH_MS = 500;
+  const activeAssistantKeys = new Set();
+  const assistantStreamViews = new Map();
+
+  function assistantStreamKey(event) {
+    return event.type + ':' + (event.messageId || '');
+  }
+
+  function markAssistantStreamActive(event) {
+    activeAssistantKeys.add(assistantStreamKey(event));
+  }
+
+  function clearAssistantStreamActive() {
+    activeAssistantKeys.clear();
+  }
+
+  function resetAssistantStreamState() {
+    activeAssistantKeys.clear();
+    assistantStreamViews.clear();
+  }
+
+  function renderAssistantMarkdownInto(bubble, text) {
+    bubble.replaceChildren(markdownToFragment(text));
+  }
+
+  function updateStreamingAssistant(block, node, finalize) {
+    const bubble = node.querySelector('.bubble.md');
+    if (!bubble) return;
+    const text = block.text || '';
+    const now = performance.now();
+    let view = assistantStreamViews.get(block.key);
+
+    if (!view || view.node !== node || view.bubble !== bubble) {
+      // The existing node was produced by the ordinary keyed renderer and already shows this text.
+      view = {
+        node,
+        bubble,
+        renderedLength: text.length,
+        mode: 'rich',
+        lastRichAt: now,
+        tailNode: null,
+      };
+      assistantStreamViews.set(block.key, view);
+      if (finalize) {
+        renderAssistantMarkdownInto(bubble, text);
+        assistantStreamViews.delete(block.key);
+      }
+      return;
+    }
+
+    if (finalize) {
+      renderAssistantMarkdownInto(bubble, text);
+      assistantStreamViews.delete(block.key);
+      return;
+    }
+
+    if (text.length < view.renderedLength) {
+      renderAssistantMarkdownInto(bubble, text);
+      view.renderedLength = text.length;
+      view.mode = 'rich';
+      view.lastRichAt = now;
+      view.tailNode = null;
+      return;
+    }
+
+    const refreshMarkdown = text.length < ASSISTANT_DRAFT_MIN_CHARS
+      || now - view.lastRichAt >= ASSISTANT_MARKDOWN_REFRESH_MS;
+    if (refreshMarkdown) {
+      renderAssistantMarkdownInto(bubble, text);
+      view.renderedLength = text.length;
+      view.mode = 'rich';
+      view.lastRichAt = now;
+      view.tailNode = null;
+      return;
+    }
+
+    const suffix = text.slice(view.renderedLength);
+    if (!suffix) return;
+    if (view.mode === 'tail' && view.tailNode && view.tailNode.isConnected
+      && view.tailNode.parentElement === bubble) {
+      view.tailNode.appendData(suffix);
+    } else {
+      const tail = document.createElement('span');
+      tail.className = 'md-stream-tail';
+      tail.textContent = suffix;
+      bubble.append(tail);
+      view.tailNode = tail.firstChild;
+    }
+    view.mode = 'tail';
+    view.renderedLength = text.length;
+  }
+
   /** Start timestamp of the currently open turn, or null when the last turn already ended. */
   function openTurnStartTs(events, trimmed) {
     for (let i = events.length - 1; i >= 0; i--) {
@@ -3902,6 +4005,7 @@
       renderedSessionId = null;
       pendingSig = null;
       renderedTurns = [];
+      resetAssistantStreamState();
       updateToLatest();
       renderTurnDots();
       return;
@@ -3911,6 +4015,7 @@
       renderedBlocks = [];
       renderedSessionId = state.current.id;
       state.openGroups.clear();
+      resetAssistantStreamState();
     }
     // Switching sessions always opens at the newest reply; within one session, follow only when near the bottom.
     const stick = !transcript.dataset.initialized || sessionChanged || nearBottom();
@@ -3934,6 +4039,7 @@
       renderedBlocks = [];
       pendingSig = null;
       renderedTurns = [];
+      resetAssistantStreamState();
     } else {
       // 每轮对话的思考与工具调用归入该轮的一个总折叠；其余消息按原顺序渲染。
       // pending 指示单独管理（固定在末尾），不参与 keyed 对比，避免末尾新增块导致整表重建。
@@ -3984,6 +4090,13 @@
           sig = 'turng|' + entry.actions.map(blockSignature).join('|');
           const prev = previous.get(entry.key);
           node = prev && prev.sig === sig ? prev.node : renderTurnGroup(entry.key, entry.actions);
+        } else if (entry.block.kind === 'assistant'
+          && (activeAssistantKeys.has(entry.key) || assistantStreamViews.has(entry.key))) {
+          const prev = previous.get(entry.key);
+          node = prev ? prev.node : renderBlock(entry.block);
+          const streaming = activeAssistantKeys.has(entry.key);
+          updateStreamingAssistant(entry.block, node, !streaming);
+          sig = streaming ? 'stream-assistant|' + entry.block.text.length : blockSignature(entry.block);
         } else {
           sig = blockSignature(entry.block);
           const prev = previous.get(entry.key);

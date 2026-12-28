@@ -6,6 +6,7 @@
 
 ### 渲染与性能
 
+- 超长流式回复二次优化：活动助手块在流式期间保持同一个 `.msg.assistant` 节点；短回复继续按 64ms 合并节奏实时 Markdown 渲染，超过 6000 字的长回复改为 `Text.appendData()` 原位追加纯文本尾部，并至少间隔 500ms 低频重排 Markdown，`turn_end`/错误/状态收尾时在原节点内完成最终 Markdown 定稿；切会话、重载会话或清空转录时重置流式视图状态。`support/fake-acp.mjs` 新增 `STREAM:<n>:<delayMs>` 慢节拍与 `STREAM_MD:<delayMs>` 跨片段 Markdown 夹具，`web-ui.test.ts` 新增节点原位复用和跨片段代码块/表格最终解析用例（263→265）。
 - 流式渲染优化：`onSessionEvent` 对 `text`/`thought` 增量改为 rAF + 最小间隔 64ms 合并渲染（`scheduleTranscriptRender`/`flushTranscriptRender`），期间不再逐个增量重建侧栏、头部徽标与审批弹窗；`turn_end`/`status`/`config`/工具调用/审批/错误等结构事件仍同步 flush；`loadSession()` 取消待执行的流式渲染；`renderTurnDots()` 仅在轮次签名变化时重算高亮点。实测 REV-A 基线 1000 增量突发：UI 墙钟 11.98s → 约 0.21s，主线程 Task 11.9s → 0.09s，Layout 10.3s → 0.04s，帧 p95 115ms → 12ms（详见 `E:\ai产物\规则与基线\智灵性能基线-流式渲染优化-REV-B`）；`web-ui.test.ts` 新增流式合并回归用例（262→263）。
 
 ### 性能基线

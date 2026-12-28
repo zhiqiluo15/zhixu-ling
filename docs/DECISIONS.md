@@ -1,6 +1,6 @@
 # 智序之灵 设计决策记录（DECISIONS）
 
-> 记录“为什么这么做、放弃了什么、代价是什么、证据在哪”。最后核对：2026-12-26（D29 起智灵只接智序；D35 系统提示词瘦身；D36 单仓全量公开与 v1.0.0 基线）。
+> 记录“为什么这么做、放弃了什么、代价是什么、证据在哪”。最后核对：2026-12-28（D37 超长流式助手块原位追加与低频 Markdown 重排；D36 单仓全量公开与 v1.0.0 基线）。
 > 实现细节与导航见 [MAP.md](MAP.md)；运行维护见 [OPERATIONS.md](OPERATIONS.md)；限制汇总见 [已知限制.md](已知限制.md)；已被取代的决策全文见 [DECISIONS-ARCHIVE.md](DECISIONS-ARCHIVE.md)。
 
 格式：**背景 / 备选 / 决定 / 代价与边界 / 证据**。每条决策标题下第一行标明 **状态：生效 / 部分修订 / 已退役**（截至 2026-12-25）；已退役条目在主文件只留同编号短存根并链接归档文件，回答“现在怎么实现”时以现行条目、MAP 与源码为准。
@@ -350,3 +350,13 @@
 - **决定**：选 C。删除旧 `zhixu-ling` 仓并同名重建为唯一公开仓，历史清空，当前完整功能作为新的第一版 `v1.0.0`；智序自有层源码 `zhixu/` 与预构建 runtime（`vendor/zhixu-runtime-271487bb.tar.gz`）同仓入库；`release/public/` 与 `scripts/build-public.mjs` 移除；`npm run setup` 从只校验上游改为解压 runtime、重建目录链接并生成配置，实现 clone 后一条命令可用；分发以 NSIS 安装包为主、clone 为辅。四个实验特性中，位置与地图与自判开关默认关闭，智者由前端开关控制，影子策略无配置开关、随特性自动加载。
 - **代价与边界**：公开即不可撤回，清理（个人卡片、本机路径、dev 版本号口径）必须在推送前完成并核验；影子策略没有开关，公开用户的数据目录会多出 `policy-shadow.json` / `policy-shadow.jsonl` 统计文件；runtime 压缩包让仓库体积到 60 MB 量级（排除 `.ts`/`.map`/`.pdb` 的预构建产物）；`zhixu/` 源码与 `vendor/` 制品需保持对应关系，改源码要自行重新构建并替换。
 - **证据**：`README.md`、`CHANGELOG.md`、`docs/OPERATIONS.md` §6.0、`docs/MAP.md` 元信息块与 §16、`config.example.json`、`scripts/setup.mjs`、`vendor/`；定版前的完整历史归档在交付目录 `zhixu-ling-v1.0.0-基线归档-REV-A`。
+
+## D37 超长流式回复：节点复用 + 纯文本增量追加 + 低频/结束 Markdown 重排（2026-12-28）
+
+> **状态：生效**（截至 2026-12-28）
+
+- **背景**：D36 后的 REV-B 已把逐 chunk 渲染合并到 rAF + 64ms 窗口，突发 1000 chunk 的墙钟降到约 0.22s，但活动助手块每次签名变化仍由 `renderBlock()` 新建 `.msg.assistant` 并对整条累积文本执行 `markdownToFragment()` 与 FNV hash。真实模型慢节拍、超长回复下，解析/建树成本仍随当前回复长度重复增长。
+- **备选**：A. 引入第三方流式 Markdown/增量 AST 库；B. 自研块级/checkpoint 增量解析器，只重解析未闭合尾部；C. 流式期间完全纯文本，结束时只解析一次；D. 混合策略：保留现有安全解析器与短回复实时排版，长回复原位追加纯文本尾部，并低频/结束全量重排。
+- **决定**：选 D。活动 `text:<messageId>` 块在流式与收尾期间复用同一个助手 wrapper；<6000 字继续按现有合并帧实时 Markdown 渲染，避免普通回复视觉退化；≥6000 字后用 `Text.appendData()` 更新 `.md-stream-tail`，最多每 500ms 全量 Markdown 重排一次，`turn_end`/错误/非 running 状态在原节点内最终定稿。不使用 `innerHTML`，不改变事件落盘、复制原文与历史会话渲染。
+- **代价与边界**：长回复在两个 Markdown 刷新窗口之间会短暂显示未解析的 Markdown 标记；低频刷新仍会对当时全文做一次解析，因此不是严格 O(n)，只是把高频率 O(n²) 常数显著压低。未实现跨 chunk 的块级 AST 增量解析；若未来实测数十万字符回复仍有卡顿，再沿 B 演进。阈值（6000 字、500ms）是当前经验值，由 jsdom 回归与后续性能基线校准，不暴露配置。
+- **证据**：`web/index.html` 的 `updateStreamingAssistant()`/`activeAssistantKeys`/`assistantStreamViews`、`test/web-ui.test.ts` 慢节拍长回复与 `STREAM_MD` 跨片段用例（265/265 通过）、`support/fake-acp.mjs` 慢节拍夹具；REV-B 基线报告 `E:\ai产物\规则与基线\智灵性能基线-流式渲染优化-REV-B.md` §3 记录的残留项。

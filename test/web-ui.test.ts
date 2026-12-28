@@ -1487,6 +1487,87 @@ test('streaming text deltas are coalesced instead of re-rendering the transcript
   }
 })
 
+test('long cadenced streaming replies reuse the assistant node and finish with markdown', async () => {
+  const env = await startGateway()
+  const page = await openPage(env)
+  const { window } = page
+  try {
+    await waitFor(() => byId(window, 'conn-dot').classList.contains('online'), 'gateway websocket connected')
+    byId<HTMLInputElement>(window, 'workspace-input').value = env.workspace
+    byId<HTMLButtonElement>(window, 'create-btn').click()
+    await waitFor(() => byId(window, 'session-title').textContent !== '未选择会话', 'new session selected')
+
+    const doc = window.document
+    const transcript = byId(window, 'transcript')
+    const assistantWith = (marker: string): HTMLElement | null =>
+      [...doc.querySelectorAll<HTMLElement>('#transcript .msg.assistant')]
+        .find(node => (node.textContent || '').includes(marker)) || null
+    const removedAssistants: HTMLElement[] = []
+    const observer = new window.MutationObserver(records => {
+      for (const record of records) {
+        for (const node of record.removedNodes) {
+          if (node instanceof window.HTMLElement && node.matches('.msg.assistant')) removedAssistants.push(node)
+        }
+      }
+    })
+    observer.observe(transcript, { childList: true })
+
+    byId<HTMLTextAreaElement>(window, 'prompt-input').value = 'STREAM:180:8'
+    byId<HTMLButtonElement>(window, 'send-btn').click()
+
+    const middleNode = await waitFor(() => assistantWith('基线流式段 90：'), 'middle stream chunk rendered', 20_000)
+    const laterNode = await waitFor(() => {
+      const node = assistantWith('基线流式段 170：')
+      return node && node === middleNode ? node : null
+    }, 'later stream chunks update the same assistant node', 20_000)
+    await waitFor(() => assistantWith('基线流式段 179：'), 'final stream chunk rendered', 20_000)
+    await waitFor(() => removedAssistants.length === 0 && assistantWith('基线流式段 179：') === laterNode,
+      'turn-end markdown finalization reuses the assistant node', 20_000)
+    await new Promise(resolve => setTimeout(resolve, 80))
+    observer.disconnect()
+
+    const finalNode = assistantWith('基线流式段 179：')
+    assert.ok(finalNode, 'complete long reply remains in transcript')
+    assert.equal(finalNode, middleNode, 'assistant wrapper is not replaced during streaming or finalization')
+    assert.equal(removedAssistants.length, 0, 'streaming/final markdown updates never remove the assistant wrapper')
+    assert.ok((finalNode.textContent || '').includes('基线流式段 0：'), 'stream prefix preserved')
+  } finally {
+    page.close()
+    await env.cleanup()
+  }
+})
+
+test('markdown syntax split across delayed stream chunks is parsed on final render', async () => {
+  const env = await startGateway()
+  const page = await openPage(env)
+  const { window } = page
+  try {
+    await waitFor(() => byId(window, 'conn-dot').classList.contains('online'), 'gateway websocket connected')
+    byId<HTMLInputElement>(window, 'workspace-input').value = env.workspace
+    byId<HTMLButtonElement>(window, 'create-btn').click()
+    await waitFor(() => byId(window, 'session-title').textContent !== '未选择会话', 'new session selected')
+
+    const doc = window.document
+    byId<HTMLTextAreaElement>(window, 'prompt-input').value = 'STREAM_MD:12'
+    byId<HTMLButtonElement>(window, 'send-btn').click()
+
+    const table = await waitFor(
+      () => doc.querySelector<HTMLTableElement>('#transcript .msg.assistant .md-table'),
+      'split markdown table finalized',
+    )
+    const reply = table.closest<HTMLElement>('.msg.assistant')
+    assert.ok(reply, 'markdown table belongs to assistant reply')
+    assert.ok(reply?.querySelector('.md-h'), 'split heading finalized')
+    assert.ok(reply?.querySelector('strong'), 'split bold inline syntax finalized')
+    assert.ok(reply?.querySelector('.md-pre code'), 'split fenced code block finalized')
+    assert.match(reply?.querySelector('.md-pre code')?.textContent || '', /const answer = 42/)
+    assert.match(table.textContent || '', /名称[\s\S]*值[\s\S]*答案[\s\S]*42/)
+  } finally {
+    page.close()
+    await env.cleanup()
+  }
+})
+
 test('turn dots jump between Q&A turns and follow the scrolled-to turn', async () => {
   const env = await startGateway()
   const page = await openPage(env)

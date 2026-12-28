@@ -411,20 +411,74 @@ async function handlePrompt(id, params) {
       return
     }
 
-    if (command.includes('STREAM:')) {
-      // Performance baseline scenario: burst `count` text deltas into one assistant message.
-      const count = Math.max(1, Math.min(2000, Number(command.match(/STREAM:(\d+)/)?.[1] ?? 100)))
+    const streamMatch = command.match(/STREAM:(\d+)(?::(\d+))?/)
+    if (streamMatch) {
+      // Performance/UI scenario: `STREAM:<count>` bursts chunks; `STREAM:<count>:<delayMs>` simulates a real cadence.
+      const count = Math.max(1, Math.min(2000, Number(streamMatch[1] ?? 100)))
+      const delayMs = Math.max(0, Math.min(1000, Number(streamMatch[2] ?? 0)))
       const messageId = 'msg_stream'
-      for (let i = 0; i < count; i++) {
-        notifyUpdate(sessionId, {
-          sessionUpdate: 'agent_message_chunk',
-          messageId,
-          content: { type: 'text', text: `基线流式段 ${i}：abcdefghijklmnopqrstuvwxyz0123456789 ` },
-        })
+      const sendChunk = i => notifyUpdate(sessionId, {
+        sessionUpdate: 'agent_message_chunk',
+        messageId,
+        content: { type: 'text', text: `基线流式段 ${i}：abcdefghijklmnopqrstuvwxyz0123456789 ` },
+      })
+      const finishStream = () => {
+        notifyUpdate(sessionId, { sessionUpdate: 'usage_update', used: 100, size: 1000 })
+        notifyUsage(sessionId, 256, 64, 0)
+        finish('end_turn')
       }
-      notifyUpdate(sessionId, { sessionUpdate: 'usage_update', used: 100, size: 1000 })
-      notifyUsage(sessionId, 256, 64, 0)
-      finish('end_turn')
+      if (delayMs > 0) {
+        let index = 0
+        const timer = setInterval(() => {
+          sendChunk(index)
+          index += 1
+          if (index >= count) {
+            clearInterval(timer)
+            finishStream()
+          }
+        }, delayMs)
+      } else {
+        for (let i = 0; i < count; i++) sendChunk(i)
+        finishStream()
+      }
+      return
+    }
+
+    if (command.includes('STREAM_MD:')) {
+      const delayMs = Math.max(0, Math.min(1000, Number(command.match(/STREAM_MD:(\d+)/)?.[1] ?? 20)))
+      const messageId = 'msg_stream_md'
+      const chunks = [
+        '# 流式 Markdown 标题\n\n',
+        '这是**跨片段粗体',
+        '**与行内 `code`。\n\n',
+        '```ts\nconst answer = 42\n',
+        'console.log(answer)\n```\n\n',
+        '| 名称 | 值 |\n| --- | ---: |\n| 答案 | 42 |\n',
+      ]
+      let index = 0
+      const sendChunk = () => notifyUpdate(sessionId, {
+        sessionUpdate: 'agent_message_chunk',
+        messageId,
+        content: { type: 'text', text: chunks[index] },
+      })
+      const finishStream = () => {
+        notifyUpdate(sessionId, { sessionUpdate: 'usage_update', used: 100, size: 1000 })
+        notifyUsage(sessionId, 256, 64, 0)
+        finish('end_turn')
+      }
+      if (delayMs > 0) {
+        const timer = setInterval(() => {
+          sendChunk()
+          index += 1
+          if (index >= chunks.length) {
+            clearInterval(timer)
+            finishStream()
+          }
+        }, delayMs)
+      } else {
+        for (const chunk of chunks) sendChunk()
+        finishStream()
+      }
       return
     }
 
