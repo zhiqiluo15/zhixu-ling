@@ -411,6 +411,18 @@ async function handlePrompt(id, params) {
       return
     }
 
+    if (command.includes('CANCELLED_REPLY')) {
+      notifyUpdate(sessionId, {
+        sessionUpdate: 'agent_message_chunk',
+        messageId: 'msg_cancelled',
+        content: { type: 'text', text: '这是被取消的半段回复。' },
+      })
+      notifyUpdate(sessionId, { sessionUpdate: 'usage_update', used: 12, size: 1000 })
+      notifyUsage(sessionId, 20, 3, 0)
+      finish('cancelled')
+      return
+    }
+
     const streamMatch = command.match(/STREAM:(\d+)(?::(\d+))?/)
     if (streamMatch) {
       // Performance/UI scenario: `STREAM:<count>` bursts chunks; `STREAM:<count>:<delayMs>` simulates a real cadence.

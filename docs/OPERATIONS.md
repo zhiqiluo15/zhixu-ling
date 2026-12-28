@@ -213,7 +213,7 @@ Register-ScheduledTask -TaskName 'ZhixuLing-UserBackup-Weekly' -Action $a -Trigg
 | 令牌轮换后仍能进旧窗口/旧 token 复活 | `config.json` 写了 `token` 或设了 `ZHIXU_LING_TOKEN`，它们优先于 `data/token` | 去掉固定值后重启再轮换（[已知限制.md](已知限制.md) #5） |
 | 重启后审批显示未知工具 | 旧网关 bug 已修（hydrate 重建 toolCalls）；若仍出现，`events.jsonl` 里可能原本缺 `tool_call` | 看该审批前是否有 `tool_call` 事件；approval_request 早于 tool_call 时按 fail-closed 显示未知并建议拒绝 |
 | 提示上游版本校验失败但路径存在 | 智序入口同级 `package.json` 版本与 `dsh.version` 不一致 | 确认智序仓库所在版本；校准 `dsh.version` 后重启 |
-| 无法拖入/粘贴图片 | 当前 ACP `agentCapabilities.promptCapabilities.image=false`，前端只支持文本 | 见 fixtures README；后续版本再评估 |
+| 无法拖入图片 / 粘贴图片无反应 | 当前前端支持剪贴板粘贴 `png/jpeg/webp/gif`（≤10MB、最多 8 张）并经 `session.prompt.images` 发送，但没有拖拽处理器；若上游/模型声明不支持图片，会返回本地化拒绝 | 拖拽尚不可用；粘贴问题先查附件区、`prompt-images.ts` 校验与上游模型能力 |
 
 ### 4.3 排查 raw 时注意
 
@@ -234,7 +234,7 @@ Register-ScheduledTask -TaskName 'ZhixuLing-UserBackup-Weekly' -Action $a -Trigg
   - 空闲回收：`idleTimeoutMs`（默认 600000，0 表示关闭，测试常用小值）。
 - 改动后的验证清单：
   1. `npm run typecheck`
-  2. `npm test`（当前 156 条，全过，含前端 jsdom 交互冒烟、启动配置页、API Key 更换/清除流程、自判开关、位置上下文开关、同步/升级备份与卸载护栏实测；不触真实 API）；CI 同款检查见 `.github/workflows/ci.yml`。**必须用 Node 24 跑**（见 §6.5）
+  2. `npm test`（全量必须全过；当前权威用例数以 `docs/MAP.md` §14 最近一次实测与 CI 输出为准，不要在操作手册里维护易过期的硬编码数字；覆盖前端 jsdom 交互冒烟、启动配置页、API Key 更换/清除流程、自判开关、位置上下文开关、同步/升级备份与卸载护栏实测；不触真实 API）；CI 同款检查见 `.github/workflows/ci.yml`。**必须用 Node 24 跑**（见 §6.5）
   3. 改前端：提取内联脚本做 `node --check`，重启应用看 `page load: Finished` 与页面功能
   4. 改智序接入/权限/ACL：跑 `npm run smoke:paths`（真实消耗 token）与 `test/zhixu-ext.test.ts`、`test/gateway.test.ts`
   5. 改 Rust 壳：`cargo build --release`；必要时 `ZHIXU_LING_DESKTOP_SMOKE=1` 做桌面冒烟

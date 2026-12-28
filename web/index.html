@@ -512,6 +512,7 @@
     flex: 1; resize: none; min-height: 44px; max-height: 220px; padding: 9px 4px;
     border: 0; background: transparent; font: inherit; line-height: 1.5; color: var(--ink); outline: none;
   }
+  .continue-task-btn { flex: 0 0 auto; align-self: center; padding: 7px 14px; font-weight: 600; }
   #attachments { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 4px 8px; }
   #attachments[hidden] { display: none; }
   .attachment {
@@ -912,7 +913,7 @@
         <button id="theme-cool" class="theme-opt" type="button" data-theme-value="cool" title="冷色调">冷色</button>
         <button id="theme-warm" class="theme-opt" type="button" data-theme-value="warm" title="暖色调">暖色</button>
       </div>
-      <button id="settings-btn" class="ghost" type="button" title="配置 DeepSeek API Key">设置</button>
+      <button id="settings-btn" class="ghost" type="button" title="设置模型厂商、权限、知识库与应用选项">设置</button>
       <button id="cancel-btn" class="ghost" type="button" hidden>取消本轮</button>
     </header>
     <div id="transcript-wrap">
@@ -923,6 +924,7 @@
     </div>
     <footer id="composer">
       <div id="attachments" hidden></div>
+      <button id="continue-btn" class="ghost continue-task-btn" type="button" hidden title="把刚才取消、出错或被重启打断的任务继续下去">继续上次任务</button>
       <textarea id="prompt-input" rows="3" placeholder="输入消息，回车发送，Shift+回车换行（可直接粘贴图片）"></textarea>
       <button id="send-btn" type="button" title="发送（回车）" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg></button>
     </footer>
@@ -2064,8 +2066,6 @@
   }
 
   function renderCredentialStatus() {
-    const card = $('credential-status');
-    if (card) renderCredentialCard(card, state.credentialStatus, 'credential-info');
     renderProviderKeys();
     renderBalanceBadge();
   }
@@ -3010,6 +3010,7 @@
     }
     $('cancel-btn').hidden = !(cur && state.running);
     $('send-btn').disabled = !cur || cur.closed || state.running;
+    updateContinueButton();
   }
 
   function extractToolText(content) {
@@ -4306,6 +4307,52 @@
     }
   }
 
+  const CONTINUE_TASK_PROMPT = '继续刚才被打断的任务。请基于本会话已有上下文、工具结果和未完成步骤，从断点继续；不要重复已经完成的部分。若任务实际上已经完成，请直接简要说明结果。';
+  const INTERRUPTED_STOP_REASONS = new Set(['cancelled', 'canceled', 'error', 'interrupted']);
+
+  /** 只看最后一轮是否以取消/错误/中断收尾；用户后来正常完成的新一轮会让按钮消失。 */
+  function lastTurnWasInterrupted(events) {
+    for (let i = Array.isArray(events) ? events.length - 1 : -1; i >= 0; i--) {
+      const event = events[i] && events[i].event;
+      if (!event) continue;
+      if (event.type === 'turn_end') {
+        return INTERRUPTED_STOP_REASONS.has(String(event.stopReason || '').toLowerCase());
+      }
+      // 最后一轮还没有 turn_end 时，不应显示“继续”（运行中由取消按钮负责）。
+      if (event.type === 'user') return false;
+    }
+    return false;
+  }
+
+  function updateContinueButton() {
+    const button = $('continue-btn');
+    if (!button) return;
+    const cur = state.current;
+    const visible = !!cur
+      && !state.running
+      && !cur.closed
+      && lastTurnWasInterrupted(cur.events);
+    button.hidden = !visible;
+    if (visible) button.disabled = false;
+  }
+
+  async function continueLastTask() {
+    const cur = state.current;
+    const button = $('continue-btn');
+    if (!cur || state.running) return;
+    if (cur.closed) {
+      toast('会话已关闭');
+      return;
+    }
+    if (button) button.disabled = true;
+    try {
+      await request('session.prompt', { sessionId: cur.id, text: CONTINUE_TASK_PROMPT });
+    } catch (error) {
+      toast(error.message);
+      if (button) button.disabled = false;
+    }
+  }
+
   async function sendPrompt() {
     const input = $('prompt-input');
     const text = input.value.trim();
@@ -4968,6 +5015,7 @@
     })();
   });
   $('cancel-btn').addEventListener('click', cancelTurn);
+  $('continue-btn').addEventListener('click', () => void continueLastTask());
   function reportTheme(theme) {
     try {
       if (state.ws && state.ws.readyState === WebSocket.OPEN) {

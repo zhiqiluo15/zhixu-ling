@@ -41,6 +41,18 @@ test('dead risk field, HTML injection and obsolete DSH product copy do not retur
   assert.equal((web.match(/dsh-shell\.(current|workspace)/g) ?? []).length, 2)
 })
 
+test('static element id references are not dead leftovers', () => {
+  const staticIds = new Set([...web.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]))
+  const referencedIds = [...web.matchAll(/\$\('([A-Za-z0-9_-]+)'\)/g)].map(match => match[1])
+  // These nodes are intentionally created by render functions rather than present in static HTML.
+  const dynamicIds = new Set(['pending-indicator', 'pending-elapsed', 'approval-countdown'])
+  const missing = [...new Set(referencedIds)].filter(id => !staticIds.has(id) && !dynamicIds.has(id))
+  assert.deepEqual(missing, [], `以下 \$('id') 在静态 HTML 与已知动态节点中都不存在：${missing.join(', ')}`)
+  assert.doesNotMatch(web, /\$\('credential-status'\)/, '单 DeepSeek 时代的 credential-status 死分支不应回来')
+  assert.doesNotMatch(web, /title="配置 DeepSeek API Key"/, '设置按钮文案应覆盖五家厂商，不再只写 DeepSeek')
+  assert.match(web, /id="continue-btn"/, '中断后的一键继续入口应保留')
+})
+
 test('web displays runtime version from gateway data and release version files stay consistent', () => {
   assert.doesNotMatch(web, /当前\s*v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?/, '前端不得硬编码当前版本展示')
   assert.match(web, /data\.currentVersion/)

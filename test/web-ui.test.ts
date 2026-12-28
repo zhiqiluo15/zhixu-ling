@@ -1568,6 +1568,41 @@ test('markdown syntax split across delayed stream chunks is parsed on final rend
   }
 })
 
+test('a cancelled turn exposes a continue button that resumes with a continuation prompt', async () => {
+  const env = await startGateway()
+  const page = await openPage(env)
+  const { window } = page
+  try {
+    await waitFor(() => byId(window, 'conn-dot').classList.contains('online'), 'gateway websocket connected')
+    byId<HTMLInputElement>(window, 'workspace-input').value = env.workspace
+    byId<HTMLButtonElement>(window, 'create-btn').click()
+    await waitFor(() => byId(window, 'session-title').textContent !== '未选择会话', 'new session selected')
+
+    const continueBtn = byId<HTMLButtonElement>(window, 'continue-btn')
+    assert.equal(continueBtn.hidden, true, 'no continue action before an interrupted turn')
+
+    byId<HTMLTextAreaElement>(window, 'prompt-input').value = 'CANCELLED_REPLY'
+    byId<HTMLButtonElement>(window, 'send-btn').click()
+
+    await waitFor(() => !continueBtn.hidden, 'continue button appears after cancelled stopReason')
+    assert.ok(byId(window, 'transcript').textContent?.includes('这是被取消的半段回复。'), 'cancelled partial reply remains visible')
+
+    continueBtn.click()
+    await waitFor(
+      () => byId(window, 'transcript').textContent?.includes('继续刚才被打断的任务'),
+      'continue action sends a visible continuation user message',
+    )
+    await waitFor(
+      () => byId(window, 'transcript').textContent?.includes('reply:继续刚才被打断的任务'),
+      'continuation reaches the upstream and receives a normal completed reply',
+    )
+    await waitFor(() => continueBtn.hidden, 'continue button hides after the follow-up turn completes normally')
+  } finally {
+    page.close()
+    await env.cleanup()
+  }
+})
+
 test('turn dots jump between Q&A turns and follow the scrolled-to turn', async () => {
   const env = await startGateway()
   const page = await openPage(env)

@@ -4,8 +4,13 @@
 
 ## [Unreleased]
 
+### 交互与恢复
+
+- 新增中断后的「继续上次任务」入口：当最后一轮以 `cancelled`/`canceled`/`error`/`interrupted` 收尾时，composer 显示 `#continue-btn`；点击发送固定的可见续跑提示，要求模型基于已有上下文、工具结果和未完成步骤从断点继续，仍复用既有 `session.prompt`、ACP `session/resume` 与冷启动摘要链路，不新增协议方法。正常完成的新一轮、运行中或已关闭会话不显示该按钮；`support/fake-acp.mjs` 新增 `CANCELLED_REPLY` 夹具，`web-ui.test.ts` 补端到端回归。
+
 ### 可维护性
 
+- 修复自我审计发现的已核实漂移：移除无静态元素对应的 `$('credential-status')` 死分支；设置按钮 tooltip 从「配置 DeepSeek API Key」改为覆盖五家厂商与应用选项；`frontend-hygiene.test.ts` 新增静态 `$('id')` 引用门禁与旧文案/继续入口断言。同步修正 MAP 的 `maxWsPayloadBytes` 代码兜底与示例模板口径、`session.load.beforeSeq/limit` 分页、`note.kind` 清单、OPERATIONS 图片粘贴说明和易过期硬编码测试数；DECISIONS D5 标记为被 D23 部分修订（测试 268→270）。
 - 新增 `test/frontend-hygiene.test.ts` 防回潮门禁：锁定模型别名/provider 路由由后端 `hello.modelAliases` 单源下发，前端不再复制 `MODEL_ID_ALIASES`；`req.risk` 死代码、`innerHTML`、非兼容用途的 DSH 文案不得回潮；前端展示版本必须来自网关数据；`set-version.mjs --check` 与 `resolveAppVersion()` 守住版本号单源。审计确认旧评审中的别名复制、`req.risk`、3 处 DSH 产品文案在当前 v1 主干已清理，唯一 DSH 字面量是旧 `dsh-shell.*` 本地存储键迁移；当前保留无构建单文件前端，拆分触发条件与权衡登记 D38（新增 3 个卫生门禁用例，测试 265→268）。
 
 ### 渲染与性能

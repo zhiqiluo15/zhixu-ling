@@ -1,6 +1,6 @@
 # 智序之灵 设计决策记录（DECISIONS）
 
-> 记录“为什么这么做、放弃了什么、代价是什么、证据在哪”。最后核对：2026-12-28（D38 前端可维护性门禁；D37 超长流式助手块原位追加与低频 Markdown 重排；D36 单仓全量公开与 v1.0.0 基线）。
+> 记录“为什么这么做、放弃了什么、代价是什么、证据在哪”。最后核对：2026-12-28（D39 中断后一键继续；D38 前端可维护性门禁；D37 超长流式助手块原位追加与低频 Markdown 重排；D36 单仓全量公开与 v1.0.0 基线）。
 > 实现细节与导航见 [MAP.md](MAP.md)；运行维护见 [OPERATIONS.md](OPERATIONS.md)；限制汇总见 [已知限制.md](已知限制.md)；已被取代的决策全文见 [DECISIONS-ARCHIVE.md](DECISIONS-ARCHIVE.md)。
 
 格式：**背景 / 备选 / 决定 / 代价与边界 / 证据**。每条决策标题下第一行标明 **状态：生效 / 部分修订 / 已退役**（截至 2026-12-25）；已退役条目在主文件只留同编号短存根并链接归档文件，回答“现在怎么实现”时以现行条目、MAP 与源码为准。
@@ -48,7 +48,7 @@
 
 ## D5 三层凭据优先级 + `credentials.env` + 最小暴露
 
-> **状态：生效**（截至 2026-12-25）
+> **状态：部分修订**（2026-12-28：凭据优先级已由 D23 改为应用内保存优先于系统环境变量；本 D 的凭据文件分层、最小暴露与审计边界仍生效）
 
 - **背景**：开发期 `.env` 长期被其他脚本共用，不适合当桌面应用唯一凭据；Key 明文不能进日志/前端/响应。
 - **决定**：进程 env `DEEPSEEK_API_KEY` > `data/credentials.env` > 仓库上级 `.env`；设置弹窗只写 `credentials.env`（`icacls` 收紧到当前用户/SYSTEM/Administrators，非 Windows chmod 600）；前端只拿掩码与来源；余额查询把 Key 仅发给其配置的 DeepSeek 端点；轮换时需自行同步共用 `.env`。
@@ -370,3 +370,13 @@
 - **决定**：选 C。新增 `test/frontend-hygiene.test.ts`，锁定别名/provider 路由、版本展示、`req.risk`、`innerHTML`、DSH 兼容字面量白名单与版本六落点一致性；继续保持 D13 的无框架单文件架构。旧 localStorage 键迁移保留但明确为唯一 DSH 兼容残留，不把后端协议/配置层中的 `dsh.*` 兼容命名误判为产品文案。
 - **代价与边界**：门禁不能降低文件行数，也不能替代未来真正的模块边界；它只防止已清理的复制/死代码/硬编码回潮。触发原生多文件拆分的条件设为：单文件超过约 8000 行、同一轮需求需并行修改 3 个以上相对独立 UI 域（会话流/知识库/设置与状态面板），或前端需要可独立缓存/按需加载的资源体积达到明显影响安装与首屏。拆分时优先沿 Markdown、知识库、设置/凭据、状态面板等纯 UI 边界做无构建经典脚本，不引入框架重写；必须同步静态路由/CSP、安装清单、jsdom 资源加载、MAP §9/§14 与打包测试。
 - **证据**：2026-12-28 审计（`web/index.html` 5124 行；`MODEL_ID_ALIASES` 仅 `src/model-options.ts` 定义、`src/server.ts` 经 hello 下发；`web/index.html` 无 `req.risk`/`innerHTML`/前端版本字面量）；`test/frontend-hygiene.test.ts`（3 例）、`scripts/set-version.mjs --check`、`docs/MAP.md` §9/§14。
+
+## D39 中断后一键继续：先用最后一轮状态 + 固定续跑提示，不做完整任务引擎（2026-12-28）
+
+> **状态：生效**（截至 2026-12-28）
+
+- **背景**：真实长审计会话在 `upstream ACP process exited (code=0)`/安装版重启后停在 `turn_end=error`，底层 ACP 会话文件仍可 resume，但产品界面没有「继续」入口，用户需手动输入“继续”并多次调度长任务。
+- **备选**：A. 只在文档里告诉用户手动发“继续”；B. 立即实现完整任务计划/检查点引擎（持久化目标、步骤、产物、预算、自动续跑）；C. 先从事件流识别最后一轮中断状态，提供一键发送固定续跑提示，复用现有 `session.prompt` + ACP resume/冷启动摘要。
+- **决定**：选 C。`lastTurnWasInterrupted(events)` 只检查最后一个 `turn_end.stopReason` 是否属于 `cancelled/canceled/error/interrupted`；`#continue-btn` 仅在会话空闲、未关闭且最后一轮异常收尾时出现。点击后发送一条对用户可见的固定提示，要求模型依据既有上下文、工具结果和未完成步骤从断点继续。不新增 WS 方法、不隐式注入用户消息、不自动循环续跑。
+- **代价与边界**：这是恢复入口而不是可靠的任务状态机；若模型自身没有保留待办清单，固定提示只能引导它从 transcript/上游上下文重建，不能保证精确恢复所有副作用或半途工具调用。按钮判断依赖 `turn_end` 落盘；进程在事件写入前硬崩溃时可能需要刷新/重开会话恢复状态。完整检查点、步骤级恢复、预算与自动续跑留待后续任务引擎。
+- **证据**：`web/index.html` 的 `lastTurnWasInterrupted()`/`updateContinueButton()`/`continueLastTask()`、`test/web-ui.test.ts` 的 `CANCELLED_REPLY` 端到端用例、`support/fake-acp.mjs` 夹具；真实会话 `9eb0e79e-af84-4006-9c73-22a9a09c60b2` 的 seq195–200 中断与人工“继续”记录、上游 `816893e2-…/session.v4.jsonl.zstd` 持久文件。
