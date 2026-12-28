@@ -6,6 +6,11 @@
 
 > 状态：主干候选已完成本地全量测试、真实上游冒烟、正式 LZMA 安装包隔离安装/桌面冒烟/卸载验收与本机安装版同步；**尚未打 tag、发布 GitHub/Gitee Release 或上传资产**。公开更新通道 `updates.json` 在正式发布前仍保持 `1.0.0`，避免旧版提前看到不存在的 Release。
 
+### 模型目录
+
+- 模型下拉从五家 18 个精简为每家 2 个代表模型（共 10 个）：DeepSeek `deepseek-flash`/`deepseek-v4-pro`；MiniMax `MiniMax-M3.1-Flash`/`MiniMax-M4`；GLM `glm-5.3-flash`/`glm-5.4`；Kimi `kimi-k2.7-code`/`kimi-k3.1-pro`；腾讯 `hy4-flash`/`hy4`。新增 `VISIBLE_PROVIDER_MODELS` 白名单与 `filterVisibleModels()`，并入 `filterConfigOptionsByProviders` 唯一过滤入口（先按 Key 隐藏整组、再裁代表模型）；未知 provider 原样保留，已登记厂商白名单零命中时 fail-open 保留整组；过滤只裁选项不改写 `currentValue`，失效当前值的回退与上游切换仍由 `SessionManager.resolveModelConfig` 负责。MiniMax 默认模型由 `MiniMax-M3` 调整为 `MiniMax-M3.1-Flash`（更新更便宜的轻量档，与其余四家「轻量默认 + 旗舰/特化」结构一致）；`pricing.json` 保留全部旧模型价格供历史账单计价，`data/model-catalog.json` 缓存无需清理（展示层读取时过滤；决策 D45，测试 284→287）。
+- 2026-12-29 用 `zhixu/scripts/probe-models.mjs` 只读探测五家线上 `GET /models`：冻结目录内 18 个模型线上全部仍可用（`effectiveNotInLive` 为空，无失效项）；线上另有 `kimi-k3.2-flash`、`MiniMax-M4-Highspeed` 等新型号尚未进入冻结的智序 pi-ai 目录，网关白名单只能裁剪 ACP 已下发选项，纳入新型号需后续更新智序底座目录/补丁。Kimi K2 系列官方曾计划 2026 年底下线，当日实测 `kimi-k2.7-code` 仍在线，且为代码特化默认档（评测 3/3），暂予保留并持续观察；若下线再把默认切到 `kimi-k3.1-pro`。
+
 ### 热更新
 
 - 落地前端热更新第一阶段：新增认证 WS `ui.reload`，网关仅在没有运行轮次时向所有已认证窗口广播刷新；`scripts/reload-ui.mjs` 从用户根 `config.json` 与 `dataDir/token` 解析端口/令牌并发送该方法。`sync-installed.ps1` 新增 `-WebOnly [-NoReload] [-UserRoot <dir>]`，只镜像 `web/`、重建 `install-manifest.json` 并触发热刷新，不停止网关或替换 `src/`/Rust/runtime。前端收到事件后暂存未发送草稿到 `sessionStorage`，再延迟重载并在初始化时恢复；活动轮次期间拒绝广播，避免打断任务（新增 `ui-reload.test.ts` 2 例、扩展 `web-ui.test.ts` 与 `sync-installed.test.ts`，测试 271→275；决策 D41）。

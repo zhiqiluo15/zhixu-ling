@@ -4,11 +4,14 @@ import type { ConfigOption } from '../src/protocol.ts'
 import {
   canonicalModelId,
   chooseModelValue,
+  DEFAULT_PROVIDER_IDS,
   DEFAULT_PROVIDER_MODELS,
   filterConfigOptionsByProviders,
+  filterVisibleModels,
   normalizeConfigOptions,
   preferredModelValue,
   providerForModelValue,
+  VISIBLE_PROVIDER_MODELS,
 } from '../src/model-options.ts'
 
 function dshModelOption(overrides: Partial<ConfigOption> = {}): ConfigOption {
@@ -226,7 +229,7 @@ function fourProviderOption(): ConfigOption {
 test('preferredModelValue maps each 智心 provider to its default model and falls back to the provider first model', () => {
   const option = normalizeConfigOptions([fourProviderOption()])[0]
   assert.equal(preferredModelValue([option], 'deepseek'), '["deepseek-official","deepseek-flash"]')
-  assert.equal(preferredModelValue([option], 'minimax'), '["minimax-cn","MiniMax-M3"]')
+  assert.equal(preferredModelValue([option], 'minimax'), '["minimax-cn","MiniMax-M3.1-Flash"]')
   // GLM 目录只有 glm-5.4 时回退到该厂商第一个可用模型。
   assert.equal(preferredModelValue([option], 'glm'), '["zai-coding-cn","glm-5.4"]')
   assert.equal(preferredModelValue([option], 'kimi'), '["moonshotai-cn","kimi-k2.7-code"]')
@@ -244,11 +247,11 @@ test('filterConfigOptionsByProviders hides providers without keys and keeps unkn
   const onlyMinimax = filterConfigOptionsByProviders([option], new Set(['minimax']))
   const groups = onlyMinimax[0].options as Array<{ group: string }>
   assert.deepEqual(groups.map(group => group.group), ['minimax-cn'])
-  assert.equal(chooseModelValue(onlyMinimax, new Set(['minimax'])), '["minimax-cn","MiniMax-M3"]')
+  assert.equal(chooseModelValue(onlyMinimax, new Set(['minimax'])), '["minimax-cn","MiniMax-M3.1-Flash"]')
 
   // 多厂商都有 Key 时按固定厂商顺序选第一个厂商的默认模型。
   const all = filterConfigOptionsByProviders([option], new Set(['glm', 'minimax']))
-  assert.equal(chooseModelValue(all, new Set(['glm', 'minimax'])), '["minimax-cn","MiniMax-M3"]')
+  assert.equal(chooseModelValue(all, new Set(['glm', 'minimax'])), '["minimax-cn","MiniMax-M3.1-Flash"]')
   const tencentOnly = filterConfigOptionsByProviders([option], new Set(['tencent']))
   assert.deepEqual((tencentOnly[0].options as Array<{ group: string }>).map(group => group.group), ['tencent-tokenhub'])
   assert.equal(chooseModelValue(tencentOnly, new Set(['tencent'])), '["tencent-tokenhub","hy4-flash"]')
@@ -266,4 +269,154 @@ test('filterConfigOptionsByProviders hides providers without keys and keeps unkn
   assert.equal(providerForModelValue('["zai-coding-cn","glm-5.4"]'), 'glm')
   assert.equal(providerForModelValue('["tencent-tokenhub","hy4"]'), 'tencent')
   assert.equal(providerForModelValue('["fake","fake-model"]'), null)
+})
+
+/** 与 support/fake-acp.mjs 同款的五家全量目录（18 个模型）+ 一个未知 provider 组。 */
+function fullCatalogOption(): ConfigOption {
+  const group = (provider: string, name: string, models: Array<[string, string]>): Record<string, unknown> => ({
+    group: provider,
+    name,
+    options: models.map(([model, display]) => ({ value: `["${provider}","${model}"]`, name: display })),
+  })
+  return {
+    id: 'model',
+    name: 'Model',
+    category: 'model',
+    type: 'select',
+    currentValue: '["minimax-cn","MiniMax-M3"]',
+    options: [
+      group('deepseek-official', 'DeepSeek', [
+        ['deepseek-flash', 'DeepSeek-V4.1-Flash'],
+        ['deepseek-v4-pro', 'DeepSeek-V4-Pro'],
+      ]),
+      group('minimax-cn', 'MiniMax', [
+        ['MiniMax-M2.7', 'MiniMax-M2.7'],
+        ['MiniMax-M2.7-highspeed', 'MiniMax-M2.7-highspeed'],
+        ['MiniMax-M3', 'MiniMax-M3'],
+        ['MiniMax-M3.1-Flash', 'MiniMax-M3.1-Flash'],
+        ['MiniMax-M4', 'MiniMax-M4'],
+      ]),
+      group('zai-coding-cn', 'GLM', [
+        ['glm-5.3', 'GLM-5.3'],
+        ['glm-5.3-flash', 'GLM-5.3-Flash'],
+        ['glm-5.4', 'GLM-5.4'],
+      ]),
+      group('moonshotai-cn', 'Kimi', [
+        ['kimi-k2.6', 'Kimi K2.6'],
+        ['kimi-k2.7-code', 'Kimi K2.7 Code'],
+        ['kimi-k2.7-code-highspeed', 'Kimi K2.7 Code HighSpeed'],
+        ['kimi-k3', 'Kimi K3'],
+        ['kimi-k3.1-pro', 'Kimi K3.1 Pro'],
+        ['kimi-k3.1-pro-highspeed', 'Kimi K3.1 Pro Highspeed'],
+      ]),
+      group('tencent-tokenhub', '腾讯', [
+        ['hy4-flash', 'Hy4 flash'],
+        ['hy4', 'Hy4'],
+      ]),
+      group('fake-provider', 'Fake', [
+        ['fake-old', 'Fake Old'],
+        ['fake-new', 'Fake New'],
+      ]),
+    ],
+  }
+}
+
+test('filterConfigOptionsByProviders trims each known provider group to its representative models', () => {
+  const configured = new Set(DEFAULT_PROVIDER_IDS)
+  const filtered = filterConfigOptionsByProviders([fullCatalogOption()], configured)
+  const model = filtered[0]
+  const groups = model.options as Array<{ group: string; options: Array<{ value: string }> }>
+  assert.deepEqual(groups.map(item => item.group), [
+    'deepseek-official',
+    'minimax-cn',
+    'zai-coding-cn',
+    'moonshotai-cn',
+    'tencent-tokenhub',
+    'fake-provider',
+  ])
+  assert.deepEqual(groups[0].options.map(choice => choice.value), [
+    '["deepseek-official","deepseek-flash"]',
+    '["deepseek-official","deepseek-v4-pro"]',
+  ])
+  assert.deepEqual(groups[1].options.map(choice => choice.value), [
+    '["minimax-cn","MiniMax-M3.1-Flash"]',
+    '["minimax-cn","MiniMax-M4"]',
+  ])
+  assert.deepEqual(groups[2].options.map(choice => choice.value), [
+    '["zai-coding-cn","glm-5.3-flash"]',
+    '["zai-coding-cn","glm-5.4"]',
+  ])
+  assert.deepEqual(groups[3].options.map(choice => choice.value), [
+    '["moonshotai-cn","kimi-k2.7-code"]',
+    '["moonshotai-cn","kimi-k3.1-pro"]',
+  ])
+  assert.deepEqual(groups[4].options.map(choice => choice.value), [
+    '["tencent-tokenhub","hy4-flash"]',
+    '["tencent-tokenhub","hy4"]',
+  ])
+  // 未知 provider 不受白名单影响。
+  assert.equal(groups[5].options.length, 2)
+  // 五家已知厂商共保留 10 个代表模型；被砍掉的旧型号不再出现。
+  assert.equal(groups.slice(0, 5).reduce((count, item) => count + item.options.length, 0), 10)
+  const allValues = groups.flatMap(item => item.options.map(choice => choice.value))
+  for (const removed of [
+    'MiniMax-M2.7"',
+    'MiniMax-M2.7-highspeed"',
+    'MiniMax-M3"',
+    'glm-5.3"',
+    'kimi-k2.6"',
+    'kimi-k2.7-code-highspeed"',
+    'kimi-k3"',
+    'kimi-k3.1-pro-highspeed"',
+  ]) {
+    assert.equal(allValues.some(value => value.includes(removed)), false, `${removed} should be hidden`)
+  }
+  // 过滤只裁选项，不重写 currentValue：失效当前值的回退/切换由 SessionManager 负责。
+  assert.equal(model.currentValue, '["minimax-cn","MiniMax-M3"]')
+})
+
+test('filterVisibleModels fail-opens when a known group has no whitelisted model, and handles flat lists', () => {
+  const onlyLegacy: ConfigOption = {
+    id: 'model',
+    currentValue: '["minimax-cn","MiniMax-M2"]',
+    options: [
+      {
+        group: 'minimax-cn',
+        name: 'MiniMax',
+        options: [{ value: '["minimax-cn","MiniMax-M2"]', name: 'MiniMax-M2' }],
+      },
+    ],
+  }
+  const grouped = filterVisibleModels([onlyLegacy])[0]
+  assert.equal(((grouped.options as Array<{ options: unknown[] }>)[0]).options.length, 1)
+  assert.equal(grouped.currentValue, '["minimax-cn","MiniMax-M2"]')
+
+  const flat: ConfigOption = {
+    id: 'model',
+    currentValue: '["minimax-cn","MiniMax-M3"]',
+    options: [
+      { value: '["minimax-cn","MiniMax-M3"]', name: 'MiniMax-M3' },
+      { value: '["minimax-cn","MiniMax-M4"]', name: 'MiniMax-M4' },
+      { value: '["fake","fake-model"]', name: 'fake-model' },
+    ],
+  }
+  const result = filterVisibleModels([flat])[0]
+  assert.deepEqual((result.options as Array<{ value: string }>).map(choice => choice.value), [
+    '["minimax-cn","MiniMax-M4"]',
+    '["fake","fake-model"]',
+  ])
+
+  // 非 model 选项与没有选项的 model 原样返回。
+  const reasoning: ConfigOption = { id: 'reasoning_effort', type: 'select', options: [{ value: 'high' }] }
+  assert.deepEqual(filterVisibleModels([reasoning]), [reasoning])
+})
+
+test('every provider default model is itself visible', () => {
+  for (const id of DEFAULT_PROVIDER_IDS) {
+    const target = DEFAULT_PROVIDER_MODELS[id]
+    assert.ok(
+      VISIBLE_PROVIDER_MODELS[id].includes(target.model),
+      `${id} 默认模型 ${target.model} 必须在 VISIBLE_PROVIDER_MODELS 中`,
+    )
+  }
 })

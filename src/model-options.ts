@@ -147,13 +147,28 @@ function normalizeModelOption(option: ConfigOption): ConfigOption {
 /** 智心五家模型厂商（Key 管理与模型分组共用）。 */
 export type DefaultProviderId = 'deepseek' | 'minimax' | 'glm' | 'kimi' | 'tencent'
 export const DEFAULT_PROVIDER_IDS: readonly DefaultProviderId[] = ['deepseek', 'minimax', 'glm', 'kimi', 'tencent']
-/** 首次使用/回退时每家厂商优先选用的模型。 */
+/** 首次使用/回退时每家厂商优先选用的模型（与 VISIBLE_PROVIDER_MODELS 中的默认档一致）。 */
 export const DEFAULT_PROVIDER_MODELS: Readonly<Record<DefaultProviderId, { provider: string; model: string }>> = {
   deepseek: { provider: 'deepseek-official', model: 'deepseek-flash' },
-  minimax: { provider: 'minimax-cn', model: 'MiniMax-M3' },
+  minimax: { provider: 'minimax-cn', model: 'MiniMax-M3.1-Flash' },
   glm: { provider: 'zai-coding-cn', model: 'glm-5.3-flash' },
   kimi: { provider: 'moonshotai-cn', model: 'kimi-k2.7-code' },
   tencent: { provider: 'tencent-tokenhub', model: 'hy4-flash' },
+}
+
+/**
+ * 每家厂商在模型下拉里保留的代表模型（2026-12-29 按五家线上 GET /models 实测目录精简）：
+ * 一般是「高性价比默认档 + 旗舰/特化档」两个。这是网关展示层白名单——只裁剪 ACP 下发的选项，
+ * 不改冻结的上游 pi-ai 目录，也不删 pricing.json 里的历史价格（旧模型账单/用量仍可计价）。
+ * 未登记的 provider 原样保留；已登记厂商若白名单在其组内零命中（上游换代/目录异常）则
+ * fail-open 保留整组，避免下拉被清空把用户锁死。新增上游模型需先扩这里（或同步智序目录）。
+ */
+export const VISIBLE_PROVIDER_MODELS: Readonly<Record<DefaultProviderId, readonly string[]>> = {
+  deepseek: ['deepseek-flash', 'deepseek-v4-pro'],
+  minimax: ['MiniMax-M3.1-Flash', 'MiniMax-M4'],
+  glm: ['glm-5.3-flash', 'glm-5.4'],
+  kimi: ['kimi-k2.7-code', 'kimi-k3.1-pro'],
+  tencent: ['hy4-flash', 'hy4'],
 }
 
 /** ACP model 选项里的上游 provider 路由名到智心厂商 id 的对应关系。 */
@@ -183,12 +198,16 @@ function groupProvider(choices: readonly ChoiceLike[], group: ChoiceLike): strin
   return ''
 }
 
-/** 只保留已配置对应厂商 Key 的模型组/模型；未登记的 provider（如测试假上游）原样保留。 */
+/**
+ * 模型目录的唯一展示过滤入口：先按已配置厂商 Key 隐藏整组，再用 VISIBLE_PROVIDER_MODELS
+ * 把每家裁剪到代表模型。未登记的 provider（如测试假上游）原样保留。注意本函数只裁选项，
+ * 不重写 `currentValue`——当前值失效后的回退与上游切换由 SessionManager.resolveModelConfig 负责。
+ */
 export function filterConfigOptionsByProviders(
   options: readonly ConfigOption[],
   configured: ReadonlySet<DefaultProviderId>,
 ): ConfigOption[] {
-  return options.map(option => {
+  const keyFiltered = options.map(option => {
     if (option.id !== 'model' || !Array.isArray(option.options)) return option
     const raw = option.options
     const grouped = raw.some(item => item && typeof item === 'object' && Array.isArray((item as ChoiceLike).options))
@@ -224,6 +243,72 @@ export function filterConfigOptionsByProviders(
         }
         next.push(item)
       }
+    }
+    return changed ? { ...option, options: next } : option
+  })
+  return filterVisibleModels(keyFiltered)
+}
+
+/** 同一厂商的一组选项按白名单裁剪；无法解析路由的选项保留；白名单零存活时 fail-open 返回原数组。 */
+function surviveVisibleChoices(providerId: DefaultProviderId, choices: ChoiceLike[]): ChoiceLike[] {
+  const allowed = VISIBLE_PROVIDER_MODELS[providerId]
+  const kept = choices.filter(choice => {
+    const route = parseModelValue(choice.value)
+    return !route || allowed.includes(canonicalModelId(route.model))
+  })
+  return kept.length > 0 ? kept : choices
+}
+
+/**
+ * 按 VISIBLE_PROVIDER_MODELS 把 model 选项裁剪为每家代表模型；非 model 选项、未知 provider 组
+ * 与无选项的组原样返回。分组（optgroup）与扁平两种形态都支持；不改动 `currentValue`。
+ */
+export function filterVisibleModels(options: readonly ConfigOption[]): ConfigOption[] {
+  return options.map(option => {
+    if (option.id !== 'model' || !Array.isArray(option.options)) return option
+    const raw = option.options
+    const grouped = raw.some(item => item && typeof item === 'object' && Array.isArray((item as ChoiceLike).options))
+    let changed = false
+    let next: unknown[]
+    if (grouped) {
+      next = raw.map(item => {
+        if (!item || typeof item !== 'object') return item
+        const group = item as ChoiceLike
+        if (!Array.isArray(group.options)) return item
+        const choices = group.options.filter(isChoice)
+        const providerId = providerIdForRoute(groupProvider(choices, group))
+        if (!providerId || choices.length === 0) return item
+        const survivors = surviveVisibleChoices(providerId, choices)
+        if (survivors.length === choices.length && survivors.every((choice, index) => choice === choices[index])) {
+          return item
+        }
+        changed = true
+        return {
+          ...group,
+          options: group.options.filter((child: unknown) => !isChoice(child) || survivors.includes(child)),
+        }
+      })
+    } else {
+      // 扁平列表：先按 provider 分桶应用白名单/fail-open，再统一移除被裁掉的 choice。
+      const byProvider = new Map<DefaultProviderId, ChoiceLike[]>()
+      for (const item of raw) {
+        const choice = isChoice(item) ? item : null
+        const route = choice ? parseModelValue(choice.value) : null
+        const providerId = route ? providerIdForRoute(route.provider) : null
+        if (!providerId || !choice) continue
+        const bucket = byProvider.get(providerId)
+        if (bucket) bucket.push(choice)
+        else byProvider.set(providerId, [choice])
+      }
+      const hidden = new Set<ChoiceLike>()
+      for (const [providerId, choices] of byProvider) {
+        const survivors = new Set(surviveVisibleChoices(providerId, choices))
+        for (const choice of choices) {
+          if (!survivors.has(choice)) hidden.add(choice)
+        }
+      }
+      next = raw.filter(item => !isChoice(item) || !hidden.has(item))
+      changed = next.length !== raw.length
     }
     return changed ? { ...option, options: next } : option
   })

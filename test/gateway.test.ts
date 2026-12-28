@@ -1561,7 +1561,12 @@ test('model options only include providers with configured keys and follow key c
       const model = config.configOptions.find(option => option.id === 'model')
       const groups = model?.options as Array<{ group: string }>
       assert.deepEqual(groups.map(group => group.group), ['minimax-cn'])
-      assert.equal(model?.currentValue, '["minimax-cn","MiniMax-M3"]')
+      assert.equal(model?.currentValue, '["minimax-cn","MiniMax-M3.1-Flash"]')
+      // 白名单只保留 MiniMax 代表模型（M3.1-Flash / M4），旧 M3 与 M2.7 系列不下发。
+      assert.deepEqual(
+        ((model?.options as Array<{ options: Array<{ value: string }> }>)[0].options).map(choice => choice.value),
+        ['["minimax-cn","MiniMax-M3.1-Flash"]'],
+      )
 
       // 保存 GLM Key 后，已加载会话的模型组同步出现 GLM。
       const saved = await client.request('credentials.save', { provider: 'glm', apiKey: 'sk-test-glm-key' })
@@ -1576,11 +1581,11 @@ test('model options only include providers with configured keys and follow key c
       const updatedModel = (updated.event as Extract<NormalizedEvent, { type: 'config' }>).configOptions.find(option => option.id === 'model')
       assert.deepEqual((updatedModel?.options as Array<{ group: string }>).map(group => group.group), ['minimax-cn', 'zai-coding-cn'])
 
-      // 没有上次模型记录时，新会话按厂商顺序选 MiniMax 默认模型。
+      // 没有上次模型记录时，新会话按厂商顺序选 MiniMax 默认模型（M3.1-Flash）。
       const secondId = await createSession(client, env.workspace)
       const secondConfig = eventOfType(eventsOf(client, secondId), 'config')
       const secondModel = secondConfig.configOptions.find(option => option.id === 'model')
-      assert.equal(secondModel?.currentValue, '["minimax-cn","MiniMax-M3"]')
+      assert.equal(secondModel?.currentValue, '["minimax-cn","MiniMax-M3.1-Flash"]')
       assert.deepEqual((secondModel?.options as Array<{ group: string }>).map(group => group.group), ['minimax-cn', 'zai-coding-cn'])
 
       // 清除 MiniMax Key 后该组从模型列表消失，当前值回退到仍可用的 GLM。
