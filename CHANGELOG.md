@@ -40,6 +40,7 @@
 
 ### 发布工程化
 
+- v1.1.0 候选真机验收：真实智序 `smoke-real-paths.mjs` 9 个场景全部通过；NSIS fast 安装包完成隔离目录静默安装、覆盖安装、独立端口桌面冒烟与默认卸载保留用户数据验证。修复干净 NSIS 安装后 stage 清单未包含安装器注入的根 `install.ps1`/`uninstall.ps1`/安装与卸载 cmd，导致 `install-manifest check` 立即报 `extra` 的问题：`post-install.ps1` 收尾改用安装目录内 Node 重建 manifest，并新增 `installer-scripts.test.ts` 防回潮断言（测试 282→283）。
 - `scripts/set-version.mjs`：一条命令同步 6 个文件 7 处版本号（`--check` 只校验）。
 - `scripts/assemble-stage.mjs`：一条命令组装发布 stage 目录；NOTICE 等声明文件随 stage 与安装目录同步；目录包入口脚本收进仓库，stage 不再手工补文件。
 - `scripts/release.mjs`：版本一致性校验、从上一个 tag 生成 CHANGELOG 段落、更新 `updates.json`、提交并打 annotated tag；仅 `--publish` 才 push main/tag、创建 GitHub Release 并上传资产。Node 发行包改为自动发现。

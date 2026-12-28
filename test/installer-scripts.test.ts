@@ -28,6 +28,12 @@ function manifest(files: Record<string, { sha256: string; size: number }>) {
   return JSON.stringify({ schemaVersion: 1, version: '0.9.4', files }, null, 2)
 }
 
+test('post-install rebuilds the manifest after NSIS injects root installer scripts', () => {
+  const postInstall = readFileSync(join(scripts, 'post-install.ps1'), 'utf8')
+  assert.match(postInstall, /\$manifestScript\s*=\s*Join-Path[^\n]*install-manifest\.mjs/)
+  assert.match(postInstall, /&\s*\$nodeExe\s+\$manifestScript\s+build\s+\$InstallDir/)
+})
+
 test(
   'upgrade backup copies modified/extra files, handles a missing manifest entry and collision',
   { skip: process.platform !== 'win32' },

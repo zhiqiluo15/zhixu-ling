@@ -33,8 +33,8 @@ $markerJson = $marker | ConvertTo-Json -Depth 5
 # 解压后的 zhixu/ 是不含链接的真实文件树；按 junctions.json 用内置 Node 重建 pnpm 目录链接。
 $runtimeDir = Join-Path $InstallDir 'zhixu'
 $junctionMap = Join-Path $runtimeDir 'junctions.json'
+$nodeExe = Join-Path $InstallDir 'runtime\node\node.exe'
 if (Test-Path -LiteralPath $junctionMap -PathType Leaf) {
-    $nodeExe = Join-Path $InstallDir 'runtime\node\node.exe'
     $ensureScript = Join-Path $runtimeDir 'ensure-links.mjs'
     $restored = $false
     if ((Test-Path -LiteralPath $nodeExe -PathType Leaf) -and (Test-Path -LiteralPath $ensureScript -PathType Leaf)) {
@@ -66,6 +66,18 @@ if (Test-Path -LiteralPath $junctionMap -PathType Leaf) {
         } catch {
             Write-Warning "[post-install] 重建智序运行时目录链接失败：$($_.Exception.Message)"
         }
+    }
+}
+
+# NSIS 在 stage manifest 生成后才把安装/卸载入口复制到程序根；安装收尾时按最终落地文件重建清单，
+# 避免干净安装后 install-manifest check 立刻报 root installer scripts 为 extra。
+$manifestScript = Join-Path $InstallDir 'scripts\install-manifest.mjs'
+if ((Test-Path -LiteralPath $nodeExe) -and (Test-Path -LiteralPath $manifestScript)) {
+    $manifestOutput = & $nodeExe $manifestScript build $InstallDir 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        Write-Output '[post-install] 已按 NSIS 落地文件重建 install-manifest.json。'
+    } else {
+        Write-Warning "[post-install] 重建 install-manifest.json 失败：$($manifestOutput | Out-String)"
     }
 }
 
