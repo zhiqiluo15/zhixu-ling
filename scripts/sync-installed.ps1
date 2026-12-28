@@ -7,6 +7,7 @@ param(
     [switch]$NoBuild,
     [switch]$Restart,
     [switch]$WebOnly,
+    [switch]$GatewayOnly,
     [switch]$NoReload,
     [switch]$WaitForIdle,
     [int]$IdleTimeoutSec = 900,
@@ -36,12 +37,16 @@ if (-not $UserRoot) {
     }
 }
 
+if ($GatewayOnly -and ($Restart -or $WebOnly)) {
+    throw '-GatewayOnly 只重启 Node 网关并保留桌面窗口；不能与 -Restart 或 -WebOnly 同用。整应用重启用 -Restart，仅前端热刷新用 -WebOnly。'
+}
+
 if ($WaitForIdle) {
     if ($WebOnly) {
-        throw '-WebOnly 已通过 ui.reload 的活动轮次保护避免打断任务；-WaitForIdle 只用于完整同步的 -Restart。'
+        throw '-WebOnly 已通过 ui.reload 的活动轮次保护避免打断任务；-WaitForIdle 用于完整同步的 -Restart 或网关原地重启的 -GatewayOnly。'
     }
-    if (-not $Restart) {
-        throw '-WaitForIdle 必须与 -Restart 一起使用：关闭应用前先轮询 update.preflight，等待活动轮次结束。'
+    if (-not $Restart -and -not $GatewayOnly) {
+        throw '-WaitForIdle 必须与 -Restart 或 -GatewayOnly 一起使用：重启前先轮询 update.preflight，等待活动轮次结束。'
     }
     if ($IdleTimeoutSec -lt 1 -or $IdleTimeoutSec -gt 3600) {
         throw '-IdleTimeoutSec 必须在 1 到 3600 秒之间。'
@@ -79,6 +84,93 @@ if ($WebOnly) {
             Write-Warning "[web-only] 文件已同步，但热刷新通知未完成：$($_.Exception.Message)。应用未运行时下次启动生效；运行中且有活动轮次时可等轮次结束后手动刷新。"
         }
     }
+    exit 0
+}
+
+if ($GatewayOnly) {
+    Write-Host '[gateway-only] 同步网关/前端/脚本/文档，并由桌面壳原地重启 Node 网关；桌面窗口保持打开。'
+
+    if ($WaitForIdle -and -not $NoReload) {
+        $preflightScript = Join-Path $PSScriptRoot 'update-preflight.mjs'
+        & node $preflightScript --user-root $UserRoot --wait --wait-timeout-ms ($IdleTimeoutSec * 1000) --interval-ms $IdlePollIntervalMs
+        $preflightExit = $LASTEXITCODE
+        if ($preflightExit -eq 3) {
+            throw '智灵仍有会话正在运行；已停止网关同步重启。请等待本轮结束后重试。'
+        }
+        if ($preflightExit -ne 0) {
+            throw "重启前预检失败（update-preflight.mjs 退出码 $preflightExit）；已停止 GatewayOnly 同步。"
+        }
+    }
+
+    . (Join-Path $PSScriptRoot 'lib\sha256.ps1')
+    $pricingSrc = Join-Path $repo 'pricing.json'
+    $pricingDst = Join-Path $InstallDir 'pricing.json'
+    if ((Test-Path -LiteralPath $pricingSrc) -and (Test-Path -LiteralPath $pricingDst)) {
+        $dstHash = Get-Sha256Hex $pricingDst
+        $srcHash = Get-Sha256Hex $pricingSrc
+        if ($dstHash -ne $srcHash) {
+            $expected = $null
+            $manifestPath = Join-Path $InstallDir 'install-manifest.json'
+            if (Test-Path -LiteralPath $manifestPath) {
+                try {
+                    $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+                    if ($manifest.files -and $manifest.files.PSObject.Properties['pricing.json']) {
+                        $expected = [string]$manifest.files.PSObject.Properties['pricing.json'].Value.sha256
+                    }
+                } catch {
+                    $expected = $null
+                }
+            }
+            $userModified = (-not $expected) -or ($dstHash -ne $expected.ToUpperInvariant())
+            if ($userModified) {
+                $stampOverride = $env:ZHIXU_LING_SYNC_BACKUP_STAMP
+                $stamp = if ($stampOverride -and $stampOverride -match '^\d{17}$') { $stampOverride } else { Get-Date -Format 'yyyyMMddHHmmssfff' }
+                $backup = Join-Path $InstallDir "pricing.json.bak-$stamp"
+                $counter = 1
+                while (Test-Path -LiteralPath $backup) {
+                    $backup = Join-Path $InstallDir "pricing.json.bak-$stamp-$counter"
+                    $counter++
+                }
+                Copy-Item -LiteralPath $pricingDst -Destination $backup -Force
+                Write-Host "[gateway-only] 检测到本地修改过的 pricing.json，已备份到 $backup 后按官方版本覆盖。"
+            }
+        }
+    }
+
+    foreach ($rel in @('README.md', 'CHANGELOG.md', 'LICENSE', 'NOTICE.md', 'PRIVACY.md', 'package.json', 'package-lock.json', 'config.example.json', 'pricing.json')) {
+        $src = Join-Path $repo $rel
+        if (Test-Path -LiteralPath $src) {
+            Copy-Item -LiteralPath $src -Destination (Join-Path $InstallDir $rel) -Force
+        }
+    }
+    foreach ($dir in @('src', 'web', 'docs', 'scripts')) {
+        $src = Join-Path $repo $dir
+        $dst = Join-Path $InstallDir $dir
+        if (-not (Test-Path -LiteralPath $dst)) { New-Item -ItemType Directory -Force $dst | Out-Null }
+        & robocopy $src $dst /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:1 | Out-Null
+        if ($LASTEXITCODE -ge 8) { throw "复制 $dir 失败（robocopy 退出码 $LASTEXITCODE）" }
+    }
+
+    $manifestScript = Join-Path $repo 'scripts\install-manifest.mjs'
+    & node $manifestScript build $InstallDir | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "生成安装清单失败（退出码 $LASTEXITCODE）" }
+    Write-Host '[gateway-only] 网关运行文件与 install-manifest.json 已同步。'
+
+    if ($NoReload) {
+        Write-Host '[gateway-only] 指定 -NoReload：未发送 gateway.restart；下次网关/应用重启后生效。'
+        exit 0
+    }
+
+    $restartScript = Join-Path $PSScriptRoot 'restart-gateway.mjs'
+    & node $restartScript --user-root $UserRoot --wait --wait-timeout-ms 30000 --interval-ms 250
+    $restartExit = $LASTEXITCODE
+    if ($restartExit -eq 3) {
+        throw '网关仍有活动轮次，gateway.restart 被拒绝；文件已同步，请等待轮次结束后重跑或手动重启。'
+    }
+    if ($restartExit -ne 0) {
+        throw "gateway.restart 失败（restart-gateway.mjs 退出码 $restartExit）；桌面壳仍在运行，可查看 desktop-gateway.log。"
+    }
+    Write-Host '[gateway-only] 网关已由桌面壳原地重启；桌面窗口保持打开，页面会自动重连并刷新资源。'
     exit 0
 }
 

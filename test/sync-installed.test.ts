@@ -160,7 +160,10 @@ test(
       }
 
       const requiresRestart = runExpectError(['-WaitForIdle'])
-      assert.match(`${requiresRestart.message}\n${requiresRestart.stderr ?? ''}`, /-WaitForIdle[\s\S]*-Restart/)
+      assert.match(
+        `${requiresRestart.message}\n${requiresRestart.stderr ?? ''}`,
+        /-WaitForIdle[\s\S]*(-Restart|-GatewayOnly)/,
+      )
 
       const webOnlyConflict = runExpectError(['-WebOnly', '-WaitForIdle', '-NoReload'])
       assert.match(
@@ -169,6 +172,49 @@ test(
       )
     } finally {
       rmSync(installDir, { recursive: true, force: true })
+    }
+  },
+)
+
+test(
+  'sync-installed.ps1 -GatewayOnly -NoReload mirrors gateway runtime files without restarting the shell',
+  { skip: process.platform !== 'win32' },
+  () => {
+    const installDir = mkdtempSync(join(tmpdir(), 'zhixu-sync-gateway-only-'))
+    const userRoot = mkdtempSync(join(tmpdir(), 'zhixu-sync-gateway-user-'))
+    try {
+      writeFileSync(join(installDir, 'zhixu-ling.exe'), 'placeholder\n')
+      const output = execFileSync(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-File',
+          script,
+          '-InstallDir',
+          installDir,
+          '-GatewayOnly',
+          '-NoReload',
+          '-UserRoot',
+          userRoot,
+        ],
+        { cwd: repo, encoding: 'utf8', timeout: 120_000, env: { ...process.env } },
+      )
+      assert.match(output, /\[gateway-only\]/)
+      assert.equal(existsSync(join(installDir, 'src', 'server.ts')), true)
+      assert.equal(existsSync(join(installDir, 'scripts', 'restart-gateway.mjs')), true)
+      assert.equal(existsSync(join(installDir, 'web', 'index.html')), true)
+      assert.equal(existsSync(join(installDir, 'docs', 'MAP.md')), true)
+      const manifest = JSON.parse(readFileSync(join(installDir, 'install-manifest.json'), 'utf8')) as {
+        files: Record<string, unknown>
+      }
+      assert.ok(manifest.files['src/server.ts'])
+      assert.ok(manifest.files['scripts/restart-gateway.mjs'])
+      assert.ok(manifest.files['web/index.html'])
+    } finally {
+      rmSync(installDir, { recursive: true, force: true })
+      rmSync(userRoot, { recursive: true, force: true })
     }
   },
 )

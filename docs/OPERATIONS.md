@@ -55,6 +55,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -File T:\mostidea\zhixu-ling-v1\sc
 node T:\zhixu-ling\app\scripts\update-preflight.mjs --user-root T:\zhixu-ling\user
 # 0=空闲可重启；3=仍有活动轮次；加 --wait --wait-timeout-ms 900000 --interval-ms 2000 可等待
 ```
+- **新壳已支持看护重启后，只改 `src/` 网关、`scripts/` 或 `web/`**：优先用网关原地重启，不关闭桌面窗口：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File T:\mostidea\zhixu-ling-v1\scripts\sync-installed.ps1 `
+  -GatewayOnly -WaitForIdle -IdleTimeoutSec 900 `
+  -InstallDir T:\zhixu-ling\app -UserRoot T:\zhixu-ling\user
+```
+
+  该命令同步网关/前端/脚本/文档与根运行文件、重建 manifest，先等待活动轮次结束，再调用 `scripts/restart-gateway.mjs --wait`；网关广播 `ui.reload` 后以退出码 42 退出，Rust 看护线程用同一用户根重新拉起 Node，CLI 轮询 `/health.pid` 确认进程切换。也可单独触发：
+
+```powershell
+node T:\zhixu-ling\app\scripts\restart-gateway.mjs --user-root T:\zhixu-ling\user --wait
+```
+
+  注意：首次部署“Rust 看护重启”本身时，旧 `zhixu-ling.exe` 还没有看护线程，必须先按下方 Rust 流程完整构建并重启一次；之后才能使用 `-GatewayOnly`。`-GatewayOnly` 不复制 `desktop/src-tauri/**`、runtime 或 `node_modules`。
 - **改了 Rust 壳（`desktop/src-tauri/src/main.rs`）**：先停止应用再 `cargo build --release --manifest-path desktop/src-tauri/Cargo.toml`（运行中的 exe 会锁住文件导致链接失败），构建通过后重启。
 - 停止应用（自动化/命令行场景）：
 

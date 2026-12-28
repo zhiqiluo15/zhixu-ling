@@ -1,5 +1,10 @@
 /** Stable shell-side protocol between gateway and UI. */
 
+/** Rust supervisor recognizes this graceful exit code and spawns a fresh gateway child. */
+export const GATEWAY_RESTART_EXIT_CODE = 42
+/** Leave the old HTTP/WS process alive long enough for windows to reload the latest web assets. */
+export const GATEWAY_RESTART_RELOAD_DELAY_MS = 1500
+
 export interface ConfigOption {
   id: string
   name?: string
@@ -61,6 +66,7 @@ export type ClientMessage =
   | { type: 'billing.balances'; reqId?: string }
   | { type: 'update.check'; reqId?: string }
   | { type: 'update.preflight'; reqId?: string }
+  | { type: 'gateway.restart'; reqId?: string; delayMs?: number }
   | { type: 'credentials.status'; reqId?: string }
   | { type: 'credentials.save'; reqId?: string; apiKey: string; baseUrl?: string; provider?: string }
   | { type: 'credentials.clear'; reqId?: string; provider?: string }

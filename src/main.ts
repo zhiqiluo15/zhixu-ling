@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { loadConfig, migrateLegacyUserData, resolveUserConfigPath, type GatewayConfig } from './config.ts'
 import { loadFeatures } from './features.ts'
+import { GATEWAY_RESTART_EXIT_CODE } from './protocol.ts'
 import { createGateway } from './server.ts'
 
 const args = process.argv.slice(2)
@@ -26,6 +27,7 @@ if (!configPath) {
 }
 
 const features = await loadFeatures()
+let stopping = false
 let config: GatewayConfig
 try {
   config = loadConfig({}, configPath, features)
@@ -34,19 +36,25 @@ try {
   console.error('请修正 config.json 后重新启动（可参考 config.example.json；配置文件不会被自动改写）。')
   process.exit(1)
 }
-const gateway = await createGateway(config, undefined, { features })
+async function stopGateway(exitCode: number): Promise<void> {
+  if (stopping) return
+  stopping = true
+  await gateway.close()
+  process.exit(exitCode)
+}
+
+const gateway = await createGateway(config, undefined, {
+  features,
+  requestGatewayRestart: ({ exitCode }) => void stopGateway(exitCode),
+})
 
 console.log(`zhixu-ling gateway listening on ${gateway.url}`)
 console.log(`config: ${config.configPath}`)
 console.log(`智序上游: ${config.dsh.version ?? '(unpinned)'} @ ${config.dsh.bin}`)
 console.log(`UI token is injected into the served page; raw token file: ${join(config.dataDir, 'token')}`)
 
-let stopping = false
 async function stop(): Promise<void> {
-  if (stopping) return
-  stopping = true
-  await gateway.close()
-  process.exit(0)
+  await stopGateway(0)
 }
 process.on('SIGINT', () => void stop())
 process.on('SIGTERM', () => void stop())

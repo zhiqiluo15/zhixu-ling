@@ -26,7 +26,13 @@ import {
 import { OllamaEmbeddingProvider, type EmbeddingProvider } from './embeddings.ts'
 import { DistillService, DISTILL_DIR } from './distill.ts'
 import { pickDirectoryNative } from './directory-picker.ts'
-import type { ClientMessage, ServerMessage, StoredEvent } from './protocol.ts'
+import {
+  GATEWAY_RESTART_EXIT_CODE,
+  GATEWAY_RESTART_RELOAD_DELAY_MS,
+  type ClientMessage,
+  type ServerMessage,
+  type StoredEvent,
+} from './protocol.ts'
 import { SessionManager } from './session-manager.ts'
 import { SessionStore } from './store.ts'
 import { checkForUpdates } from './update-check.ts'
@@ -74,6 +80,8 @@ export interface GatewayDeps {
   knowledgeHealth?: (options: KnowledgeHealthOptions) => Promise<KnowledgeHealthReport>
   /** Test seam for local Ollama model tags shown as datalist suggestions. */
   listLocalModels?: () => Promise<string[]>
+  /** Production seam for graceful gateway self-restart under the Rust supervisor. */
+  requestGatewayRestart?: (info: { exitCode: number; reason: string }) => void | Promise<void>
   /** 已加载的特性扩展（必传，由入口 `await loadFeatures()` 提供；无特性时传空数组；测试可注入）。 */
   features: readonly LingFeature[]
   /** 透传给特性扩展的依赖袋（如 fetchAmap / detectLocation 测试探针）。 */
@@ -554,6 +562,7 @@ export async function createGateway(
     if (url.pathname === '/health') {
       sendJson(res, 200, {
         ok: true,
+        pid: process.pid,
         sessions: sessions.listSessions().length,
         theme: uiTheme,
         dataAcl,
@@ -1013,6 +1022,39 @@ export async function createGateway(
           // 先广播给所有已认证窗口（包括发起脚本/窗口），再回 RPC 结果，确保一次性 CLI 退出前帧已入发送队列。
           broadcast({ type: 'ui.reload' })
           sendTo(client, { type: 'result', reqId, ok: true, data: { reload: true, clients: authenticatedCount() } })
+          return
+        }
+        case 'gateway.restart': {
+          if (sessions.hasRunningSession()) {
+            throw new ShellError('session_busy', '会话正在运行，请等待本轮结束后再重启网关')
+          }
+          const rawDelay =
+            typeof msg.delayMs === 'number' && Number.isFinite(msg.delayMs)
+              ? msg.delayMs
+              : GATEWAY_RESTART_RELOAD_DELAY_MS
+          const delayMs = Math.min(5000, Math.max(0, Math.round(rawDelay)))
+          const clients = authenticatedCount()
+          // 让仍由旧网关服务的页面先拿到 ui.reload 并重载新 web 资源；随后旧进程以约定码退出，Rust 看护重启。
+          broadcast({ type: 'ui.reload' })
+          sendTo(client, {
+            type: 'result',
+            reqId,
+            ok: true,
+            data: {
+              restarting: true,
+              exitCode: GATEWAY_RESTART_EXIT_CODE,
+              delayMs,
+              pid: process.pid,
+              clients,
+            },
+          })
+          if (deps.requestGatewayRestart) {
+            const requestRestart = deps.requestGatewayRestart
+            const timer = setTimeout(() => {
+              void requestRestart({ exitCode: GATEWAY_RESTART_EXIT_CODE, reason: 'gateway.restart' })
+            }, delayMs)
+            timer.unref?.()
+          }
           return
         }
         case 'workspace.tree':

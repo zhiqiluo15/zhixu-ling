@@ -249,10 +249,31 @@ mod win_chrome {
     }
 }
 
-struct GatewayProcess(Mutex<Option<Child>>);
+/// Node gateway exits with this code after an authenticated `gateway.restart` RPC.
+/// Keep in sync with `GATEWAY_RESTART_EXIT_CODE` in `src/protocol.ts`.
+const GATEWAY_RESTART_EXIT_CODE: i32 = 42;
+
+struct GatewayProcess {
+    child: Mutex<Option<Child>>,
+    stopping: AtomicBool,
+}
+
+impl Default for GatewayProcess {
+    fn default() -> Self {
+        Self {
+            child: Mutex::new(None),
+            stopping: AtomicBool::new(false),
+        }
+    }
+}
+
+fn should_respawn_gateway(exit_code: Option<i32>, stopping: bool) -> bool {
+    !stopping && exit_code == Some(GATEWAY_RESTART_EXIT_CODE)
+}
 
 static LOG_DIR: OnceLock<PathBuf> = OnceLock::new();
 
+#[derive(Clone)]
 struct GatewayTarget {
     host: String,
     port: u16,
@@ -632,9 +653,79 @@ fn terminate_child(mut child: Child) {
     }
 }
 
+fn supervise_gateway(handle: tauri::AppHandle, target: GatewayTarget) {
+    std::thread::spawn(move || loop {
+        let exit_code = {
+            let state = handle.state::<GatewayProcess>();
+            let Ok(mut guard) = state.child.lock() else {
+                break;
+            };
+            let Some(child) = guard.as_mut() else {
+                break;
+            };
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    let code = status.code();
+                    *guard = None;
+                    code
+                }
+                Ok(None) => {
+                    drop(guard);
+                    std::thread::sleep(Duration::from_millis(250));
+                    continue;
+                }
+                Err(error) => {
+                    append_log(&target.data_dir, &format!("gateway supervisor wait failed: {error}"));
+                    break;
+                }
+            }
+        };
+
+        let state = handle.state::<GatewayProcess>();
+        if !should_respawn_gateway(exit_code, state.stopping.load(Ordering::SeqCst)) {
+            append_log(
+                &target.data_dir,
+                &format!("gateway supervisor stopped after exit code {exit_code:?}"),
+            );
+            break;
+        }
+
+        append_log(
+            &target.data_dir,
+            "gateway requested supervised restart (exit code 42); respawning",
+        );
+        match spawn_gateway(&target) {
+            Ok((new_child, log_path)) => {
+                let state = handle.state::<GatewayProcess>();
+                let stopping = state.stopping.load(Ordering::SeqCst);
+                if stopping {
+                    terminate_child(new_child);
+                    break;
+                }
+                let child_lock = state.child.lock();
+                match child_lock {
+                    Ok(mut guard) if !state.stopping.load(Ordering::SeqCst) => {
+                        append_log(
+                            &target.data_dir,
+                            &format!("gateway respawned (pid {}), log {}", new_child.id(), log_path.display()),
+                        );
+                        *guard = Some(new_child);
+                    }
+                    _ => terminate_child(new_child),
+                }
+            }
+            Err(error) => {
+                append_log(&target.data_dir, &format!("gateway respawn failed: {error}"));
+                break;
+            }
+        }
+    });
+}
+
 fn stop_gateway(handle: &tauri::AppHandle) {
     let state = handle.state::<GatewayProcess>();
-    let child = state.0.lock().ok().and_then(|mut guard| guard.take());
+    state.stopping.store(true, Ordering::SeqCst);
+    let child = state.child.lock().ok().and_then(|mut guard| guard.take());
     if let Some(child) = child {
         terminate_child(child);
     }
@@ -645,7 +736,7 @@ fn main() {
         log_info(&format!("PANIC: {info}"));
     }));
     tauri::Builder::default()
-        .manage(GatewayProcess(Mutex::new(None)))
+        .manage(GatewayProcess::default())
         .on_window_event(|_window, event| {
             log_info(&format!("window event: {event:?}"));
         })
@@ -673,7 +764,7 @@ fn main() {
             };
             {
                 let state = app.state::<GatewayProcess>();
-                *state.0.lock().unwrap() = Some(child);
+                *state.child.lock().unwrap() = Some(child);
             }
 
             let deadline = Instant::now() + Duration::from_secs(25);
@@ -684,7 +775,7 @@ fn main() {
                 }
                 {
                     let state = app.state::<GatewayProcess>();
-                    let mut guard = state.0.lock().unwrap();
+                    let mut guard = state.child.lock().unwrap();
                     if let Some(child) = guard.as_mut() {
                         if let Ok(Some(status)) = child.try_wait() {
                             exited_early = true;
@@ -702,7 +793,7 @@ fn main() {
             if exited_early || !gateway_healthy(&target.host, target.port) {
                 let child = app
                     .state::<GatewayProcess>()
-                    .0
+                    .child
                     .lock()
                     .ok()
                     .and_then(|mut guard| guard.take());
@@ -753,7 +844,7 @@ fn main() {
                 log_info(&format!("window build failed: {error:?}"));
                 let child = app
                     .state::<GatewayProcess>()
-                    .0
+                    .child
                     .lock()
                     .ok()
                     .and_then(|mut guard| guard.take());
@@ -823,6 +914,8 @@ fn main() {
                     handle.exit(if passed { 0 } else { 1 });
                 });
             }
+
+            supervise_gateway(app.handle().clone(), target.clone());
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -838,4 +931,18 @@ fn main() {
             }
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn supervisor_only_respawns_explicit_restart_exit() {
+        assert!(should_respawn_gateway(Some(GATEWAY_RESTART_EXIT_CODE), false));
+        assert!(!should_respawn_gateway(Some(0), false));
+        assert!(!should_respawn_gateway(Some(1), false));
+        assert!(!should_respawn_gateway(None, false));
+        assert!(!should_respawn_gateway(Some(GATEWAY_RESTART_EXIT_CODE), true));
+    }
 }

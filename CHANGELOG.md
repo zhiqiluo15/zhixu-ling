@@ -9,6 +9,7 @@
 - 落地前端热更新第一阶段：新增认证 WS `ui.reload`，网关仅在没有运行轮次时向所有已认证窗口广播刷新；`scripts/reload-ui.mjs` 从用户根 `config.json` 与 `dataDir/token` 解析端口/令牌并发送该方法。`sync-installed.ps1` 新增 `-WebOnly [-NoReload] [-UserRoot <dir>]`，只镜像 `web/`、重建 `install-manifest.json` 并触发热刷新，不停止网关或替换 `src/`/Rust/runtime。前端收到事件后暂存未发送草稿到 `sessionStorage`，再延迟重载并在初始化时恢复；活动轮次期间拒绝广播，避免打断任务（新增 `ui-reload.test.ts` 2 例、扩展 `web-ui.test.ts` 与 `sync-installed.test.ts`，测试 271→275；决策 D41）。
 - 明确热更新签名边界：当前本机同步与前端热刷新不要求 Windows Authenticode，SignPath/商业证书暂缓；未来应用自行下载并替换网关、壳或 runtime 前，必须补自管更新清单签名、逐文件 SHA-256、防回滚、原子替换、健康检查与回滚（决策 D42）。
 - 新增安全重启预检：认证 WS `update.preflight` 只读返回 `busy/runningCount/runningSessions/safeToRestart` 等状态；`scripts/update-preflight.mjs` 支持单次预检与 `--wait` 轮询（忙时退出码 3）。`sync-installed.ps1` 完整同步 `-Restart` 新增 `-WaitForIdle [-IdleTimeoutSec <秒>] [-IdlePollIntervalMs <毫秒>]`，关闭进程前等待活动轮次结束，等待超时则停止且不强杀；`-WaitForIdle` 不适用 `-WebOnly`（新增 `update-preflight.test.ts` 2 例、扩展 `sync-installed.test.ts` 1 例，测试 275→278）。
+- 网关原地重启（热更新第三阶段）：新增认证 WS `gateway.restart`，空闲时先广播 `ui.reload` 让窗口在旧进程退出前加载新前端，再以约定退出码 42 优雅关闭；`/health` 增 `pid`，`scripts/restart-gateway.mjs --wait` 可按 PID 确认新网关。Rust 壳新增 `supervise_gateway` 看护线程，仅对退出码 42 且非应用退出流程中的网关用同一配置重新拉起，桌面窗口不关闭；其他异常退出不自动循环重启。`sync-installed.ps1` 新增 `-GatewayOnly [-WaitForIdle]`，同步 `src/web/docs/scripts` 与根运行文件后只重启网关，不重启桌面壳；Rust 策略补 1 个单测，TS 新增 `gateway-restart.test.ts` 3 例、扩展 `sync-installed.test.ts` 1 例，测试 278→282（决策 D43）。
 
 ### 交互与恢复
 
