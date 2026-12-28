@@ -7,7 +7,10 @@ param(
     [switch]$NoBuild,
     [switch]$Restart,
     [switch]$WebOnly,
-    [switch]$NoReload
+    [switch]$NoReload,
+    [switch]$WaitForIdle,
+    [int]$IdleTimeoutSec = 900,
+    [int]$IdlePollIntervalMs = 2000
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,18 +26,34 @@ if (-not (Test-Path -LiteralPath (Join-Path $InstallDir 'zhixu-ling.exe'))) {
     throw "未找到已安装的智序之灵（$InstallDir）；请先用发布包的 install.ps1 安装一次。"
 }
 
+if (-not $UserRoot) {
+    $UserRoot = if ($env:ZHIXU_LING_ROOT) {
+        $env:ZHIXU_LING_ROOT
+    } elseif ($env:ZHIXU_LING_USER_ROOT) {
+        $env:ZHIXU_LING_USER_ROOT
+    } else {
+        Join-Path $env:LOCALAPPDATA 'zhixu-ling'
+    }
+}
+
+if ($WaitForIdle) {
+    if ($WebOnly) {
+        throw '-WebOnly 已通过 ui.reload 的活动轮次保护避免打断任务；-WaitForIdle 只用于完整同步的 -Restart。'
+    }
+    if (-not $Restart) {
+        throw '-WaitForIdle 必须与 -Restart 一起使用：关闭应用前先轮询 update.preflight，等待活动轮次结束。'
+    }
+    if ($IdleTimeoutSec -lt 1 -or $IdleTimeoutSec -gt 3600) {
+        throw '-IdleTimeoutSec 必须在 1 到 3600 秒之间。'
+    }
+    if ($IdlePollIntervalMs -lt 250 -or $IdlePollIntervalMs -gt 10000) {
+        throw '-IdlePollIntervalMs 必须在 250 到 10000 毫秒之间。'
+    }
+}
+
 if ($WebOnly) {
     if ($Restart) {
         throw '-WebOnly 只热同步 web/ 前端资源并广播页面重载，不重启网关；整树同步请去掉 -WebOnly 后使用 -Restart。'
-    }
-    if (-not $UserRoot) {
-        $UserRoot = if ($env:ZHIXU_LING_ROOT) {
-            $env:ZHIXU_LING_ROOT
-        } elseif ($env:ZHIXU_LING_USER_ROOT) {
-            $env:ZHIXU_LING_USER_ROOT
-        } else {
-            Join-Path $env:LOCALAPPDATA 'zhixu-ling'
-        }
     }
     $webSrc = Join-Path $repo 'web'
     $webDst = Join-Path $InstallDir 'web'
@@ -82,6 +101,19 @@ if ($running.Count -gt 0 -and -not $Restart) {
     throw "请先关闭正在运行的智序之灵（$InstallDir）再同步；或加 -Restart 自动关闭并在同步后重新启动。"
 }
 $wasRunning = $running.Count -gt 0
+if ($wasRunning -and $WaitForIdle) {
+    $preflightScript = Join-Path $PSScriptRoot 'update-preflight.mjs'
+    Write-Host "[sync] 等待活动轮次结束（最多 $IdleTimeoutSec 秒）..."
+    & node $preflightScript --user-root $UserRoot --wait --wait-timeout-ms ($IdleTimeoutSec * 1000) --interval-ms $IdlePollIntervalMs
+    $preflightExit = $LASTEXITCODE
+    if ($preflightExit -eq 3) {
+        throw '智灵仍有会话正在运行；已停止同步且未关闭进程。请等待本轮结束后重试，或确认可中断后去掉 -WaitForIdle 再使用 -Restart。'
+    }
+    if ($preflightExit -ne 0) {
+        throw "重启前预检失败（update-preflight.mjs 退出码 $preflightExit）；为避免打断活动会话，已停止同步。"
+    }
+    Write-Host '[sync] 预检通过：当前没有活动轮次。'
+}
 if ($wasRunning) {
     Write-Host '[sync] 安装版正在运行，先关闭...'
     foreach ($proc in (Get-Process -Name 'zhixu-ling' -ErrorAction SilentlyContinue)) {

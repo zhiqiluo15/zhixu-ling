@@ -1314,6 +1314,10 @@ export class SessionManager {
     return false
   }
 
+  runningSessions(): SessionSummary[] {
+    return [...this.records.values()].filter(record => record.running).map(record => this.summaryOf(record))
+  }
+
   /** Recompute model groups for loaded sessions after a provider key is saved or cleared. */
   private refreshModelAvailability(): void {
     for (const record of this.records.values()) {

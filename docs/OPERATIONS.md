@@ -1,6 +1,6 @@
 # 智序之灵 运行维护手册（OPERATIONS）
 
-> 启停、重启、上游（智序）升级、备份迁移、故障排查与验证。最后核对：2026-12-23（智灵只接智序，不回退 DSH）。
+> 启停、重启、上游（智序）升级、备份迁移、故障排查与验证。最后核对：2026-12-28（补充热刷新、安全重启预检与签名边界）。
 > 原理与模块见 [MAP.md](MAP.md)；设计取舍见 [DECISIONS.md](DECISIONS.md)；已知限制见 [已知限制.md](已知限制.md)。
 
 ## 1. 首次安装与启动
@@ -41,7 +41,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File T:\mostidea\zhixu-ling-v1\sc
 ```
 
   该命令只镜像 `web/`、重建 `install-manifest.json`，再由 `scripts/reload-ui.mjs` 经认证 WS 发 `ui.reload`；空闲窗口会暂存输入草稿并自动刷新。若有活动轮次，网关返回 `session_busy`，文件已同步但不打断任务，等轮次结束后手动刷新即可；加 `-NoReload` 可只复制不通知。
-- **改了 `src/` 网关代码、`scripts/` 运行脚本或 `config.json`**：必须重启网关进程（重启应用最省事），用 `sync-installed.ps1 -NoBuild -Restart -InstallDir T:\zhixu-ling\app`；重启前仍按活跃会话纪律检查最近 `events.jsonl` 写入时间。
+- **改了 `src/` 网关代码、`scripts/` 运行脚本或 `config.json`**：必须重启网关进程（重启应用最省事）。推荐带空闲等待，避免强杀正在运行的轮次：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File T:\mostidea\zhixu-ling-v1\scripts\sync-installed.ps1 `
+  -NoBuild -Restart -WaitForIdle -IdleTimeoutSec 900 `
+  -InstallDir T:\zhixu-ling\app -UserRoot T:\zhixu-ling\user
+```
+
+  `-WaitForIdle` 会在关闭应用前调用 `scripts/update-preflight.mjs --wait` 轮询认证 WS `update.preflight`；若超过 `-IdleTimeoutSec` 仍有活动轮次，脚本停止且不关闭/强杀进程。需要立即重启并确认可中断时，可去掉 `-WaitForIdle`（保留旧行为：先请求窗口关闭，超时后结束进程树）。也可单独预检：
+
+```powershell
+node T:\zhixu-ling\app\scripts\update-preflight.mjs --user-root T:\zhixu-ling\user
+# 0=空闲可重启；3=仍有活动轮次；加 --wait --wait-timeout-ms 900000 --interval-ms 2000 可等待
+```
 - **改了 Rust 壳（`desktop/src-tauri/src/main.rs`）**：先停止应用再 `cargo build --release --manifest-path desktop/src-tauri/Cargo.toml`（运行中的 exe 会锁住文件导致链接失败），构建通过后重启。
 - 停止应用（自动化/命令行场景）：
 

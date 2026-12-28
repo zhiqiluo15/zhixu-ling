@@ -60,6 +60,7 @@ export type ClientMessage =
   | { type: 'fs.pickDirectory'; reqId?: string; initialPath?: string }
   | { type: 'billing.balances'; reqId?: string }
   | { type: 'update.check'; reqId?: string }
+  | { type: 'update.preflight'; reqId?: string }
   | { type: 'credentials.status'; reqId?: string }
   | { type: 'credentials.save'; reqId?: string; apiKey: string; baseUrl?: string; provider?: string }
   | { type: 'credentials.clear'; reqId?: string; provider?: string }

@@ -128,3 +128,47 @@ test(
     }
   },
 )
+
+test(
+  'sync-installed.ps1 validates -WaitForIdle combinations before touching processes',
+  { skip: process.platform !== 'win32' },
+  () => {
+    const installDir = mkdtempSync(join(tmpdir(), 'zhixu-sync-preflight-'))
+    try {
+      writeFileSync(join(installDir, 'zhixu-ling.exe'), 'placeholder\n')
+      const runExpectError = (extraArgs: string[]): { stderr?: string; message: string } => {
+        try {
+          execFileSync(
+            'powershell.exe',
+            [
+              '-NoProfile',
+              '-ExecutionPolicy',
+              'Bypass',
+              '-File',
+              script,
+              '-InstallDir',
+              installDir,
+              '-NoBuild',
+              ...extraArgs,
+            ],
+            { cwd: repo, encoding: 'utf8', timeout: 30_000 },
+          )
+          throw new Error('expected sync-installed.ps1 to fail')
+        } catch (error) {
+          return error as { stderr?: string; message: string }
+        }
+      }
+
+      const requiresRestart = runExpectError(['-WaitForIdle'])
+      assert.match(`${requiresRestart.message}\n${requiresRestart.stderr ?? ''}`, /-WaitForIdle[\s\S]*-Restart/)
+
+      const webOnlyConflict = runExpectError(['-WebOnly', '-WaitForIdle', '-NoReload'])
+      assert.match(
+        `${webOnlyConflict.message}\n${webOnlyConflict.stderr ?? ''}`,
+        /-WebOnly[\s\S]*-WaitForIdle|-WaitForIdle[\s\S]*-WebOnly/,
+      )
+    } finally {
+      rmSync(installDir, { recursive: true, force: true })
+    }
+  },
+)

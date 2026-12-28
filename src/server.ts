@@ -884,6 +884,23 @@ export async function createGateway(
           }
           return
         }
+        case 'update.preflight': {
+          const runningSessions = sessions.runningSessions()
+          sendTo(client, {
+            type: 'result',
+            reqId,
+            ok: true,
+            data: {
+              safeToRestart: runningSessions.length === 0,
+              busy: runningSessions.length > 0,
+              runningCount: runningSessions.length,
+              runningSessions,
+              gatewayVersion: GATEWAY_VERSION,
+              authenticatedClients: authenticatedCount(),
+            },
+          })
+          return
+        }
         case 'credentials.status': {
           sendTo(client, { type: 'result', reqId, ok: true, data: getCredentialStatus(config) })
           return
