@@ -917,6 +917,15 @@
   .cap-example:active { transform: scale(.99); }
   .cap-example-prefix { flex: 0 0 auto; color: var(--accent); font-weight: 800; line-height: 1.45; }
   .cap-example-text { flex: 1; min-width: 0; }
+  .cap-sage-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px; width: 100%;
+    margin-top: 8px; padding: 6px 10px; border-radius: 9px; cursor: pointer;
+    border: 1px solid var(--accent-line); background: var(--accent-soft); color: var(--accent);
+    font: inherit; font-size: 11px; font-weight: 700;
+    transition: background .16s ease, color .16s ease, border-color .16s ease, transform .12s ease;
+  }
+  .cap-sage-btn:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .cap-sage-btn:active { transform: scale(.99); }
   .cap-tools { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
   .cap-tool {
     font-family: var(--mono); font-size: 9.5px; color: var(--ink-2); background: var(--code-bg);
@@ -5158,6 +5167,34 @@
     return parts.length > 1 ? `${entry} · ${launcher}` : launcher;
   }
 
+  function buildCapSeed(cap) {
+    const title = cap.displayName || cap.name;
+    const lines = [`我想用「${title}」能力完成一件事。`];
+    if (cap.tagline) lines.push(`这个能力能做什么：${cap.tagline}`);
+    const example = cap.examples && cap.examples[0];
+    if (example) lines.push(`我的需求起点：${example}`);
+    lines.push('请你作为智者先提问，帮我澄清目标、输入、产出形式与约束；聊清楚后我会点「整理成最终提示词」，再发给智灵执行。');
+    return lines.join('\n');
+  }
+
+  function appendCapSageAction(card, cap) {
+    const action = el('button', 'cap-sage-btn', '✦ 找智者打磨');
+    action.type = 'button';
+    action.title = '带着这个能力的上下文进入智者：先聊清需求，再整理成提示词发给智灵';
+    action.addEventListener('click', () => { void capHandoffToSage(cap); });
+    card.append(action);
+  }
+
+  async function capHandoffToSage(cap) {
+    const seed = buildCapSeed(cap);
+    const result = await window.ZhixuLingUI.handoffToSage(seed);
+    if (!result || result.ok !== true) {
+      // 智者特性未加载/注册失败：不丢需求，退化为填入主输入框。
+      capFillComposer(seed);
+      toast('智者暂未接管，已把带能力上下文的需求填入输入框');
+    }
+  }
+
   function createBuiltinCard(item, index) {
     const key = `builtin:${item.id}`;
     const card = el('article', 'cap-card');
@@ -5190,6 +5227,7 @@
       for (const prompt of item.examples) examples.append(createCapExample(prompt));
       card.append(examples);
     }
+    appendCapSageAction(card, item);
 
     const tools = el('div', 'cap-tools');
     tools.hidden = !capUi.expanded.has(key);
@@ -5241,6 +5279,7 @@
       for (const prompt of view.examples) examples.append(createCapExample(prompt));
       card.append(examples);
     }
+    appendCapSageAction(card, view);
 
     if (view.probe && view.probe.status === 'error' && view.probe.error) {
       card.append(el('div', 'cap-error', view.probe.error));
@@ -5646,6 +5685,20 @@
     },
     getCurrentWorkspace() {
       return currentWorkspace() || '';
+    },
+    /** 智者特性注册的能力→智者交接处理器；未注册时能力标签走填入 composer 的降级。 */
+    sageHandoffHandler: null,
+    registerSageHandoff(handler) {
+      this.sageHandoffHandler = typeof handler === 'function' ? handler : null;
+    },
+    async handoffToSage(seed) {
+      if (typeof this.sageHandoffHandler !== 'function') return { ok: false, reason: 'sage_unavailable' };
+      try {
+        return await this.sageHandoffHandler(seed);
+      } catch (error) {
+        console.error('sage handoff failed', error);
+        return { ok: false, reason: 'handler_error' };
+      }
     },
   };
 

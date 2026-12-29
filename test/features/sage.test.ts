@@ -273,6 +273,10 @@ test('sage.send is chat-only: plain reply persisted, never touches finalPrompt, 
     const sentMessages = requests[0].body.messages as Array<{ role: string; content: string }>
     assert.equal(sentMessages[0].role, 'system')
     assert.equal(sentMessages[0].content, SAGE_SYSTEM_PROMPT)
+    // D52：第二条 system 是动态能力清单（独立成段，保持静态契约 prompt 精确不变）。
+    assert.equal(sentMessages[1].role, 'system')
+    assert.match(sentMessages[1].content, /联网查阅（web）/)
+    assert.match(sentMessages[1].content, /本机小模型（local-model）/)
     assert.equal(sentMessages[sentMessages.length - 1].content, '帮我写周报')
 
     // 存档：可见聊天原文只有文本；聊天不改 finalPrompt。
@@ -425,6 +429,9 @@ test('sage.compile with multiple user messages uses the compile model, sanitizes
     const msgs = compileReq.body.messages as Array<{ role: string; content: string }>
     assert.equal(msgs[0].role, 'system')
     assert.equal(msgs[0].content, SAGE_COMPILE_SYSTEM_PROMPT)
+    // D52：整理成稿时同样注入能力清单，让最终提示词能点名合适的能力/工具。
+    assert.equal(msgs[1].role, 'system')
+    assert.match(msgs[1].content, /浏览器操作（browser）/)
     assert.equal(msgs.some(msg => msg.content.includes('<final_prompt>')), false)
     assert.equal(msgs.some(msg => msg.content.includes('旧卡片')), false)
     assert.equal(msgs.some(msg => msg.content.includes('旧说明')), true)

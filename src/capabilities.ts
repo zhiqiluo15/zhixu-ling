@@ -100,6 +100,8 @@ export interface McpServerCatalogMeta {
   glyph: string
   tagline: string
   examples: readonly string[]
+  /** 已验证的工具名（D50/D51 真机探测），用于智者成稿时的能力感知。 */
+  tools?: readonly string[]
 }
 
 export const MCP_SERVER_CATALOG: Readonly<Record<string, McpServerCatalogMeta>> = {
@@ -111,7 +113,30 @@ export const MCP_SERVER_CATALOG: Readonly<Record<string, McpServerCatalogMeta>> 
       '调用 zhijue_validate 校验 T:\\mostidea\\zhixu-vision\\examples\\zhijue-intro\\script.json，告诉我结果',
       '用智觉把这份脚本做成一条带配音和逐句字幕的讲解短视频',
     ],
+    tools: ['zhijue_guide', 'zhijue_validate', 'zhijue_preview', 'zhijue_render', 'zhijue_job'],
   },
+}
+
+/**
+ * 给智者（本机澄清模型）的精简能力清单：让它在追问与整理最终提示词时
+ * 知道智灵可调度哪些能力/工具。只列名称与一句话边界，控制本机小模型上下文。
+ * `enabledMcpNames` 传入当前 config 已声明的 MCP server 名，未配置的已知插件不列。
+ */
+export function buildCapabilityBrief(enabledMcpNames?: readonly string[]): string {
+  const lines = BUILTIN_CAPABILITIES.map((capability, index) =>
+    `${index + 1}. ${capability.name}（${capability.id}）：${capability.tagline}`,
+  )
+  const mcpLines = Object.entries(MCP_SERVER_CATALOG)
+    .filter(([name]) => !enabledMcpNames || enabledMcpNames.includes(name))
+    .map(([name, meta]) => {
+      const tools = meta.tools?.length ? `；工具 ${meta.tools.join(' / ')}` : ''
+      return `- 插件 ${meta.displayName}（mcp:${name}）：${meta.tagline}${tools}`
+    })
+  return [
+    '智灵主会话可调度以下能力。澄清时据此问清关键参数；整理最终提示词时可点明建议使用的能力或工具，但不要编造本清单之外的工具：',
+    ...lines,
+    ...(mcpLines.length ? ['已接入的 MCP 插件：', ...mcpLines] : []),
+  ].join('\n')
 }
 
 export type McpProbeState =

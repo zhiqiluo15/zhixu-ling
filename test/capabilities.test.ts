@@ -6,6 +6,7 @@ import test from 'node:test'
 import {
   BUILTIN_CAPABILITIES,
   buildCapabilitiesStatus,
+  buildCapabilityBrief,
   toMcpCapabilityView,
 } from '../src/capabilities.ts'
 import { probeMcpServer } from '../src/mcp-probe.ts'
@@ -112,4 +113,21 @@ test('WS capabilities.status/probe：返回目录、脱敏 MCP 视图并完成�
     client.close()
     await env.cleanup()
   }
+})
+
+test('buildCapabilityBrief：含 7 能力与智觉工具，按已配置 MCP 名过滤', () => {
+  const all = buildCapabilityBrief()
+  for (const item of BUILTIN_CAPABILITIES) {
+    assert.ok(all.includes(`${item.name}（${item.id}）`), `brief 缺少 ${item.id}`)
+  }
+  assert.ok(all.includes('智觉 · 视频生产'))
+  for (const tool of ['zhijue_guide', 'zhijue_validate', 'zhijue_preview', 'zhijue_render', 'zhijue_job']) {
+    assert.ok(all.includes(tool), `brief 缺少工具 ${tool}`)
+  }
+  // 只列已配置的 MCP：未传名单时包含 catalog；传空数组时整段插件省略。
+  const onlyBuiltin = buildCapabilityBrief([])
+  assert.ok(!onlyBuiltin.includes('MCP 插件'))
+  assert.ok(!onlyBuiltin.includes('zhijue_validate'))
+  const filtered = buildCapabilityBrief(['other-server'])
+  assert.ok(!filtered.includes('智觉 · 视频生产'))
 })

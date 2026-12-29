@@ -56,6 +56,8 @@
   let finalPrompt = null;
   let finalCardDismissed = false;
   let view = 'idle'; // 'idle' | 'chat' | 'history' | 'history-detail'
+  // 能力标签「找智者打磨」带入的开场需求；模型未就绪时暂存，startChat 成功后自动发出。
+  let pendingSeed = null;
 
   // ---------- DOM ----------
 
@@ -157,6 +159,27 @@
     title: '先与本机小模型聊清需求，再把最终提示词发给智心',
     pane: wrap,
     onShow() { void refreshStatus(true); },
+  });
+
+  // 能力标签 → 智者交接：带能力上下文切到智者并自动发出第一条澄清消息。
+  ui.registerSageHandoff?.(async seed => {
+    const text = String(seed || '').trim();
+    if (!text) return { ok: false, reason: 'empty_seed' };
+    document.getElementById('tab-sage')?.click();
+    if (!statusLoaded) {
+      try { await refreshStatus(true); } catch { /* 状态读取失败走 available=false 降级 */ }
+    }
+    if (!available) {
+      pendingSeed = text;
+      toast('智者本机模型未就绪：需求已暂存，启动模型并打开智者开关后自动开场');
+      return { ok: true, started: false, available: false };
+    }
+    // 每次能力交接都开一条干净的澄清会话，避免串到旧话题；历史仍可在「历史」里查看。
+    resetToIdle();
+    pendingSeed = text;
+    toggle.checked = true;
+    await startChat();
+    return { ok: true, started: !!activeId, available: true };
   });
 
   // ---------- 渲染 ----------
@@ -294,6 +317,12 @@
       input.value = '';
       render();
       input.focus();
+      if (pendingSeed) {
+        const seed = pendingSeed;
+        pendingSeed = null;
+        input.value = seed;
+        void sendMessage();
+      }
     } catch (error) {
       starting = false;
       toggle.checked = false;

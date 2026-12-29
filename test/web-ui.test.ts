@@ -1798,6 +1798,17 @@ test('能力中心标签：渲染 7 个内置包、探测 MCP 状态，示例点
       () => !byId<HTMLButtonElement>(window, 'cap-refresh-btn').disabled,
       'refresh button re-enabled after probe',
     )
+
+    // D52：每张卡都有「找智者打磨」；未加载 sage.js 时降级为把 seed 填入 composer。
+    const sageActions = window.document.querySelectorAll<HTMLButtonElement>('#cap-list .cap-sage-btn')
+    assert.equal(sageActions.length, 8, 'one handoff action per builtin + mcp card')
+    const uiBridge = (window as unknown as { ZhixuLingUI?: { handoffToSage?: unknown } }).ZhixuLingUI
+    assert.equal(typeof uiBridge?.handoffToSage, 'function')
+    sageActions[0].click()
+    await waitFor(
+      () => /我想用「联网查阅」/.test(byId<HTMLTextAreaElement>(window, 'prompt-input').value),
+      'fallback seed with capability context fills composer',
+    )
   } finally {
     page.close()
     await env.cleanup()

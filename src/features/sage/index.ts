@@ -1,6 +1,7 @@
 import type { GatewayConfig } from '../../config.ts'
 import { ShellError } from '../../errors.ts'
 import type { FeatureGatewayWsContext, LingFeature } from '../../features.ts'
+import { buildCapabilityBrief } from '../../capabilities.ts'
 import { sanitizeFinalPrompt } from './sage-guard.ts'
 import {
   listOllamaModels,
@@ -135,7 +136,11 @@ const sageFeature: LingFeature = {
           const replyText = await requestSageChat({
             model,
             baseUrl: ollamaRootFromBase(ctx.config.knowledgeEmbeddings.baseUrl),
-            messages: [{ role: 'system', content: SAGE_SYSTEM_PROMPT }, ...sageModelHistory(history)],
+            messages: [
+              { role: 'system', content: SAGE_SYSTEM_PROMPT },
+              { role: 'system', content: buildCapabilityBrief(ctx.config.mcpServers.map(server => server.name)) },
+              ...sageModelHistory(history),
+            ],
             fetchImpl: sageFetchFrom(ctx),
           })
           const reply = replyText.trim()
@@ -186,7 +191,11 @@ const sageFeature: LingFeature = {
               compiled = await requestSageCompile({
                 model,
                 baseUrl: ollamaRootFromBase(ctx.config.knowledgeEmbeddings.baseUrl),
-                messages: [{ role: 'system', content: SAGE_COMPILE_SYSTEM_PROMPT }, ...sageModelHistory(conversation.messages)],
+                messages: [
+                  { role: 'system', content: SAGE_COMPILE_SYSTEM_PROMPT },
+                  { role: 'system', content: buildCapabilityBrief(ctx.config.mcpServers.map(server => server.name)) },
+                  ...sageModelHistory(conversation.messages),
+                ],
                 fetchImpl: sageFetchFrom(ctx),
               })
             } catch (error) {

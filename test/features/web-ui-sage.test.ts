@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { startGateway } from '../helpers.ts'
+import { startGateway, fakeMcpServerDeclaration } from '../helpers.ts'
 import { byId, loadFeatureAssets, openPage, waitFor } from './web-helpers.ts'
 
 /** Ollama 原生 /api/chat 非流式响应：聊天是纯文本 content；整理是 JSON 字符串 content。 */
@@ -141,6 +141,59 @@ test('web UI 智者 tab: pure chat -> compile button produces final prompt card 
     await waitFor(() => (byId(window, 'sage-history').textContent || '').includes('已发送给智心'), 'delivered history item listed', 8000)
   } finally {
     page?.close()
+    await env.cleanup()
+  }
+})
+
+test('D52 能力卡「找智者打磨」带能力上下文进入智者并自动发出第一条澄清', async () => {
+  const chatBodies: Array<{ messages?: Array<{ role: string; content: string }> }> = []
+  const sageFetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    chatBodies.push(JSON.parse(String(init?.body ?? '{}')) as { messages?: Array<{ role: string; content: string }> })
+    return chatResponse('先确认目标产物、时长与受众？')
+  }) as typeof fetch
+
+  const env = await startGateway(
+    { sageModel: 'sage-test:1b', mcpServers: [fakeMcpServerDeclaration()] },
+    { listLocalModels: async () => ['sage-test:1b'], sageFetch },
+  )
+  const page = await openPage(env)
+  try {
+    const { window, html } = page
+    await loadFeatureAssets(window, env.gateway.port, html)
+    await waitFor(() => byId(window, 'conn-dot').classList.contains('online'), 'gateway websocket connected')
+    await waitFor(() => byId<HTMLButtonElement>(window, 'tab-sage').hidden === false, 'sage tab visible after hello')
+
+    byId<HTMLButtonElement>(window, 'tab-capabilities').click()
+    await waitFor(() => window.document.querySelectorAll('#cap-list .cap-card').length >= 8, 'capability cards rendered')
+    // 等 MCP 自动探测结束、列表稳定，避免点击到探测重渲染前的旧节点。
+    await waitFor(
+      () => [...window.document.querySelectorAll<HTMLElement>('#cap-list .cap-status.ok')]
+        .some(node => /连接正常 · 2 个工具/.test(node.textContent || '')),
+      'fake zhijue probe ok',
+    )
+
+    const sageActions = window.document.querySelectorAll<HTMLButtonElement>('#cap-list .cap-sage-btn')
+    assert.equal(sageActions.length, 8, 'seven builtin + one mcp handoff action')
+    sageActions[7].click() // 第 8 张 = 智觉 MCP 卡
+
+    await waitFor(() => byId(window, 'pane-sage').hidden === false, 'switched to sage pane')
+    await waitFor(
+      () => /我想用「智觉 · 视频生产」/.test(byId(window, 'sage-messages').textContent || ''),
+      'seed user message rendered in sage chat',
+    )
+    await waitFor(
+      () => (byId(window, 'sage-messages').textContent || '').includes('先确认目标产物'),
+      'sage first clarification reply rendered',
+    )
+
+    await waitFor(() => chatBodies.length >= 1, 'sage.send reached the injected ollama fetch')
+    const messages = chatBodies[0].messages ?? []
+    assert.equal(messages[0]?.role, 'system')
+    assert.equal(messages[1]?.role, 'system')
+    assert.match(messages[1]?.content || '', /zhijue_validate/, 'capability brief carries mcp tools')
+    assert.match(messages[messages.length - 1]?.content || '', /智觉 · 视频生产/, 'last message is the handoff seed')
+  } finally {
+    page.close()
     await env.cleanup()
   }
 })
