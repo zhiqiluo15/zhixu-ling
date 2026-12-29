@@ -8,6 +8,7 @@ import { removeLegacyIdentityBlock } from './identity.ts'
 import { loadPricingConfig, type PricingTable } from './usage.ts'
 import { APP_ROOT } from './version.ts'
 import { DEFAULT_EMBEDDING_MODEL, DEFAULT_OLLAMA_BASE_URL } from './embeddings.ts'
+import { normalizeMcpServers, type McpServerDeclaration } from './mcp.ts'
 
 /** 知识库辅助生成（沉淀/知识库问答）默认的本机 Ollama 模型 tag；与语义向量层共用同一个 Ollama 地址。 */
 export const DEFAULT_KNOWLEDGE_LOCAL_MODEL = 'qwen3.5:4b'
@@ -169,6 +170,8 @@ export interface GatewayConfig {
   credentialsPath: string
   /** Extra environment variables merged into upstream processes (tests use this). */
   upstreamEnv?: Record<string, string>
+  /** 透传给 ACP session/new|resume 的通用 MCP Server 声明（默认 []；校验/归一化见 src/mcp.ts）。 */
+  mcpServers: McpServerDeclaration[]
 }
 
 interface RawConfigFile {
@@ -203,6 +206,7 @@ interface RawConfigFile {
   requestTimeoutMs?: number
   maxWsPayloadBytes?: number
   maxEventsInMemory?: number
+  mcpServers?: unknown
 }
 
 const CONFIG_KEYS = new Set([
@@ -211,6 +215,7 @@ const CONFIG_KEYS = new Set([
   'promptTimeoutMs', 'requestTimeoutMs', 'maxWsPayloadBytes', 'maxEventsInMemory',
   'knowledgeVaultDir', 'knowledgeEmbeddings', 'knowledgeAutoDistill', 'knowledgeAskIncludeDistilled',
   'knowledgeLocalGeneration', 'knowledgeLocalModel',
+  'mcpServers',
 ])
 
 function failConfig(key: string, expected: string, value: unknown): never {
@@ -416,6 +421,7 @@ export function loadConfig(
 ): GatewayConfig {
   const file = readJsonFile(configPath, features)
   const configDir = dirname(resolve(configPath))
+  const mcpServers = normalizeMcpServers(file.mcpServers, configDir)
   const dataDir = resolve(
     configDir,
     overrides.dataDir ?? file.dataDir ?? process.env.ZHIXU_LING_DATA_DIR ?? 'data',
@@ -558,6 +564,7 @@ export function loadConfig(
       overrides.credentialsPath ?? file.credentialsPath ?? process.env.ZHIXU_LING_CREDENTIALS_FILE ?? join(dataDir, 'credentials.env'),
     ),
     upstreamEnv: overrides.upstreamEnv,
+    mcpServers,
   }
 }
 

@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import type { ConfigOption } from './protocol.ts'
 import type { PromptImage } from './prompt-images.ts'
+import type { McpServerDeclaration } from './mcp.ts'
 import { resolveAppVersion } from './version.ts'
 
 export class AcpError extends Error {
@@ -245,12 +246,19 @@ export class AcpProcess {
     }
   }
 
-  async newSession(cwd: string): Promise<{ sessionId: string; configOptions: ConfigOption[] }> {
-    return await this.request('session/new', { cwd, mcpServers: [] })
+  async newSession(
+    cwd: string,
+    mcpServers: readonly McpServerDeclaration[] = [],
+  ): Promise<{ sessionId: string; configOptions: ConfigOption[] }> {
+    return await this.request('session/new', { cwd, mcpServers })
   }
 
-  async resumeSession(sessionId: string, cwd: string): Promise<{ configOptions: ConfigOption[] }> {
-    return await this.request('session/resume', { sessionId, cwd, mcpServers: [] })
+  async resumeSession(
+    sessionId: string,
+    cwd: string,
+    mcpServers: readonly McpServerDeclaration[] = [],
+  ): Promise<{ configOptions: ConfigOption[] }> {
+    return await this.request('session/resume', { sessionId, cwd, mcpServers })
   }
 
   async prompt(

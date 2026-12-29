@@ -2,6 +2,12 @@
 
 版本号遵循语义化版本（主版本.次版本.修订号）。开发期的 `1.3.0-dev.*` 迭代全部合并为 `1.0.0` 首个公开基线；实现细节以 `docs/MAP.md`（实现地图）与 `docs/DECISIONS.md`（决策台账）为准。
 
+## [Unreleased]
+
+### 新增
+
+- **通用 MCP Server 配置插槽（D48，MAP 已同步）**：新增 `src/mcp.ts` 与核心配置键 `mcpServers`（默认 `[]`，写入 `config.example.json`）。配置中的标准 ACP MCP 声明经 `normalizeMcpServers()` 严格校验/归一化（stdio 的 `command` 相对路径相对 config.json 目录解析为绝对路径，`env`/`headers` 支持对象或 `{name,value}` 数组，HTTP 仅允许 http/https，重名/坏配置加载即报错），由 `AcpProcess.newSession/resumeSession` 透传到 ACP `session/new`/`session/resume`，底座 `mountAcpMcpServers` 负责真正挂载。**本次不内置任何 MCP server、不含智觉专用代码**，空配置与旧版行为完全一致；未来智觉（zhixu-vision）等外部能力包提供 MCP Server 后，只需在用户 `config.json` 增加一条声明即可接通。新增 `test/mcp-servers.test.ts` 10 例（归一化校验 + 请求透传），全量 289→299。非空 server 的端到端真机链路留待首个真实 server 接入时验证（详见 MAP §12）。
+
 ## [1.1.0] - 2026-12-29
 
 > 状态：主干候选已完成本地全量测试、真实上游冒烟、正式 LZMA 安装包隔离安装/桌面冒烟/卸载验收与本机安装版同步；**尚未打 tag、发布 GitHub/Gitee Release 或上传资产**。公开更新通道 `updates.json` 在正式发布前仍保持 `1.0.0`，避免旧版提前看到不存在的 Release。

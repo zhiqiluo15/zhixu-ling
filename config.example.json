@@ -18,6 +18,7 @@
   },
   "permissionMode": "workspace-write",
   "rawLog": "off",
+  "mcpServers": [],
   "identity": true,
   "location": false,
   "locationContext": false,

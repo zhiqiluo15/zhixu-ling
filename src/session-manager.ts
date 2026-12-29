@@ -545,7 +545,7 @@ export class SessionManager {
     const cwd = record.meta.workspace
     if (record.upstreamSessionId) {
       try {
-        const resumed = await proc.resumeSession(record.upstreamSessionId, cwd)
+        const resumed = await proc.resumeSession(record.upstreamSessionId, cwd, this.config.mcpServers)
         const full = normalizeConfigOptions(resumed.configOptions ?? record.configOptions)
         this.rememberModelCatalog(full)
         let resolved = this.resolveModelConfig(full, false)
@@ -577,7 +577,7 @@ export class SessionManager {
     }
 
     try {
-      const created = await proc.newSession(cwd)
+      const created = await proc.newSession(cwd, this.config.mcpServers)
       record.upstreamSessionId = created.sessionId
       const full = normalizeConfigOptions(created.configOptions ?? [])
       this.rememberModelCatalog(full)
