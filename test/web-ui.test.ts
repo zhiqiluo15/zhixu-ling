@@ -1125,7 +1125,8 @@ test('row distill button writes a vault note and knowledge tab exposes batch/tog
     const askBtn = byId<HTMLButtonElement>(window, 'kb-ask-btn')
     assert.equal(localBox.checked, false, 'local generation defaults off')
     assert.equal(modelInput.value, 'qwen3.5:4b')
-    assert.equal(modelInput.disabled, true, 'model tag input disabled while local mode off')
+    // disabled 由首次 knowledge.status 往返后的 kbSyncToggles 同步；CI 高并发下不能假设已完成，显式等待。
+    await waitFor(() => modelInput.disabled === true, 'model tag locked while local mode off', 8000)
     assert.ok(askBtn.textContent?.includes('云 Flash'), 'ask button shows cloud label by default')
 
     localBox.click()
