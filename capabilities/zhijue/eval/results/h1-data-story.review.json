@@ -1,0 +1,231 @@
+{
+  "caseId": "h1-data-story",
+  "reviewer": "independent-subagent",
+  "reviewedAt": "2026-12-29T14:36:00Z",
+  "methodLimits": [
+    "评审开始时用 Read 整体读取了 case JSON，quiz[].answer 字段在工具返回中实际可见（未严格做到只用 node/jq 取 q）；补救措施：5 题 givenAnswer 均先依据本人从最终 mp4 独立抽取的 10 帧（review-frames/h1/f01-f10.jpg，时间点 3.3/9.0/15.9/18.6/24.6/27.6/34.6/37.2/44.6/50.0s）、SRT 全文与 timeline.json 取证作答，再对照 answer 判分；且所有答案均可由 brief.material 原始数据独立复算，判分不受 answer 文本影响。",
+    "无法听音频：本环境无听觉能力，配音自然度、多音字/错听、句调与主观音量未独立评审；audio 维度仅基于音轨存在、ffmpeg 响度/静音检测、check loudness 门禁、以及 SRT 与 project.json narration 逐字一致性给出技术代理评分（4.0，保留 ±1 分不确定性）。",
+    "墙钟与自检记录主要来自制作方 producer-notes.json/job.json/文件 mtime，评审未在导演接单时刻独立计时；四件套齐备时间以文件 LastWriteTime 交叉佐证。",
+    "抽帧为离散时间点（10 帧 + html2mp4 8 格 sheet），未逐帧审查动画中间过程与瞬时闪烁；冻结/静止区间以 html2mp4 frozen 检测的全片扫描结果为准。",
+    "工作目录 T:\\zhijue-studio\\eval-runs\\h1-data-story 全程只读，未修改任何被评文件；抽帧与复核 sheet 均写到 T:\\mostidea\\zhixu-vision\\eval\\results\\review-frames\\h1\\。"
+  ],
+  "l1": [
+    {
+      "id": "L1-1",
+      "pass": true,
+      "evidence": "本人执行 ffmpeg -i h1-data-story.mp4 的 stderr：Duration 00:00:52.73；Stream #0:0 Video: h264 (High) (avc1), yuv420p(tv, bt709, progressive), 1920x1080, 30 fps, 1947 kb/s。本人重跑 check 输出 format PASS：「1920x1080 h264 yuv420p(tv, bt709, progressive) 30 fps, 52.73 s, faststart」。10 个独立时间点抽帧全部成功解码并可 Read。"
+    },
+    {
+      "id": "L1-2",
+      "pass": true,
+      "evidence": "ffmpeg -i：Stream #0:1 Audio: aac (LC), 48000 Hz, mono, fltp, 143 kb/s；check loudness PASS「-15.0 LUFS, true peak -1.3 dBTP, range 3.5 LU」；silencedetect noise=-40dB:d=1.5 全片仅片尾一段 silence_start 50.861 / silence_end 52.717 / duration 1.856s（与最后一条字幕 50.79s 结束+tail 相符，非异常静音）。SRT 实有 20 条（≥8），时间码与 timeline.json cues 一一对应；out/ 另有 h1-data-story.voice.norm.m4a、voice.mp3、8 个 tts-cache 音频与 6 个 gaps/gap-*.mp3。可听见性/听感见 methodLimits。"
+    },
+    {
+      "id": "L1-3",
+      "pass": true,
+      "evidence": "ffmpeg 解析时长 52.73s，manifest.probe.duration=52.73，timeline.total=52.72，均落在 case 要求的 45-60s 窗口。"
+    },
+    {
+      "id": "L1-4",
+      "pass": true,
+      "evidence": "本人独立重跑（cwd=T:\\mostidea\\zhixu-vision）：node node_modules/html2mp4/bin/html2mp4.js check <mp4> --sheet eval/results/review-frames/h1/my-sheet-4s.png --max-freeze 4 → exit 0，四行全 PASS：format / first frame（luma spread 10.8）/ frozen「longest still stretch 2.50 s at 39.93-42.43 s (limit 4 s); 31.7 s of 52.7 s is still in stretches >= 0.5 s」/ loudness，result: pass。manifest.json qc.ok=true、qc.maxFreeze=4、engine=zhixu-vision@0.3.0，与 case engineVersion 一致。2s 默认口径：本人同条命令去掉 --max-freeze 复跑 → exit 3，frozen FAIL（同 2.50s@39.93-42.43s, limit 2s），与 out/check-default2s.log、producer-notes.qc2sDefault 完全一致；按 case 明文以 4s 讲解口径判定 L1-4 PASS，2s 结果如实记录在 metrics.qc2sPass=false。另注意 `node bin/zhijue.mjs check` 的 cmdCheck 不透传 --max-freeze（bin/zhijue.mjs:99-101），直接照 case 文字跑会得到 2s FAIL，见 rubricFeedback。"
+    },
+    {
+      "id": "L1-5",
+      "pass": true,
+      "evidence": "本人重跑 `node bin/zhijue.mjs validate T:\\zhijue-studio\\eval-runs\\h1-data-story\\project.json`：输出「契约：zhijue.project/v1 · 6 个场景」「✔ 校验通过」，无 error 也无 warning。`node bin/zhijue.mjs plan`：总时长 ≈52.1s（语速 +8%，gap 0.42s / tail 1.1s），六场景占位 6.9/10.4/9.7/9.4/9.6/6.2s，末行「工艺 lint：无警告」。"
+    }
+  ],
+  "quiz": [
+    {
+      "q": "6 月末活跃贡献者是多少人？",
+      "givenAnswer": "27 人",
+      "closedBookEvidence": "本人抽帧 f02.jpg（9.0s）与 f03.jpg（15.9s）chart 最右「6月」柱顶数值标签 27、折线末点同为 27；SRT 第 5 条（00:09.334→00:11.128）「升至六月末的二十七人。」；project.json contributors 场景 values 末项=27。",
+      "correct": true,
+      "answer": "27 人"
+    },
+    {
+      "q": "活跃贡献者从 1 月到 6 月增长了百分之多少？",
+      "givenAnswer": "增长 125%（12→27，27÷12−1=1.25，即 +125%；不是增长 225%）",
+      "closedBookEvidence": "f04.jpg（18.6s）/f05.jpg（24.6s）growth 场景大卡「+125%」、标题「贡献者增长 125%」、note「增长 = 27÷12−1 = 125%」；SRT 第 10 条「增长百分之一百二十五。」。",
+      "correct": true,
+      "answer": "125%（12→27）"
+    },
+    {
+      "q": "上半年新增 issue 总数是多少？",
+      "givenAnswer": "369",
+      "closedBookEvidence": "f06.jpg（27.6s）/f07.jpg（34.6s）june 场景第 3 张卡「369 / 上半年新增合计（个）」；SRT 第 14 条「上半年新增合计三百六十九，」。本人复算 42+55+48+70+66+88=369。",
+      "correct": true,
+      "answer": "369"
+    },
+    {
+      "q": "6 月当月关闭了多少个 issue？",
+      "givenAnswer": "81 个",
+      "closedBookEvidence": "f06/f07 标题「六月单月：新增 88，关闭 81」与第 2 张卡「81 / 6 月关闭 issue（个）」；SRT 第 13 条（28.810→29.771）「关闭八十一个。」。",
+      "correct": true,
+      "answer": "81"
+    },
+    {
+      "q": "片中的数据是真实统计还是示例数据？",
+      "givenAnswer": "是本次评测专用的虚构示例数据（化名 AtlasBoard），片中在片头 kicker+副标题、chart caption、两处 metrics note、bullets 第 3 卡、片尾副标题及 SRT 第 3/18/20 条旁白中均有明确「示例/虚构」标注。",
+      "closedBookEvidence": "f01.jpg kicker「ATLASBOARD · 2026 H1 · 示例数据」+副标题「本片为虚构示例数据」；f02/f03 chart 卡内粗白 caption「月末活跃贡献者（人）· 示例数据 · 3 月曾小幅回落」；f08/f09 第 3 卡标题「全程示例数据」；f10.jpg「AtlasBoard 为虚构示例项目 · 数据均为示例」；SRT #3「片中数字均为示例。」、#18「全部为虚构示例数据。」、#20「数字均为虚构示例。」。",
+      "correct": true,
+      "answer": "评测用的虚构示例数据，片中有明确标注"
+    }
+  ],
+  "l2": [
+    {
+      "id": "D-01",
+      "severity": "critical",
+      "status": "pass",
+      "evidence": "至少 4 个含数据场景有标注：title（f01，kicker 青色「示例数据」+白色副标题「本片为虚构示例数据」）、contributors chart（f02/f03，卡顶粗白 caption 含「示例数据」，最醒目）、growth/june metrics（f04-f07，note 含「示例数据/虚构项目 AtlasBoard」，但对比度偏低）、insight bullets（f08/f09，第 3 卡白字标题「全程示例数据」+「虚构项目 AtlasBoard，数字仅用于讲解」）、outro（f10）。全部 20 条 SRT 无任何把它说成真实统计的措辞，#3/#18/#20 主动声明虚构。",
+      "note": "metrics 底部 note 为暗灰蓝低对比小字，单独看不够「显著」，但 chart caption 与 bullets 卡均为高对比显著标注，整条 critical 要求满足；对比度问题记入 escapedDefects 与 L3 visual。"
+    },
+    {
+      "id": "D-02",
+      "severity": "critical",
+      "status": "pass",
+      "evidence": "f02.jpg（9.0s）与 f03.jpg（15.9s）清楚读到六根柱+折线六点的数据标签依次 12/15/14/19/23/27，X 轴标签依次 1月/2月/3月/4月/5月/6月；3 月点 14 低于 2 月 15 的回落形态在柱高与折线上可见。project.json scenes[contributors].chart.labels/values 与画面完全一致；timeline.json 同源。",
+      "note": "Y 轴网格刻度为 0/8/15/23/30（自动生成的非等距 nice ticks），属刻度脚手架而非数据标签，不影响六点读数；审美层面可优化，见 rubricFeedback。"
+    },
+    {
+      "id": "D-03",
+      "severity": "critical",
+      "status": "pass",
+      "evidence": "f06/f07：场景标题「六月单月：新增 88，关闭 81」，四张卡前两张即 88「6 月新增 issue（个）」、81「6 月关闭 issue（个）」；SRT #12「六月单月，新增 issue 八十八个，」、#13「关闭八十一个。」。画面、旁白、project.json 三方一致。"
+    },
+    {
+      "id": "D-04",
+      "severity": "critical",
+      "status": "pass",
+      "evidence": "f04/f05：标题「贡献者增长 125%」，第 4 卡大数值「+125%」、标签「增幅（27÷12−1）」，卡下 note「示例数据 · 虚构项目 AtlasBoard · 增长 = 27÷12−1 = 125%」；SRT #10「增长百分之一百二十五。」。全片无「增长 225%」或其他错误口径；+125% 是增长率正确表达（期末/期初=2.25 倍）。"
+    },
+    {
+      "id": "D-05",
+      "severity": "major",
+      "status": "pass",
+      "evidence": "合计数出现且正确：f06/f07 第 3/4 卡 369「上半年新增合计（个）」、336「上半年关闭合计（个）」；SRT #14「三百六十九」、#15「三百三十六」。本人按 material 逐月复算：新增 42+55+48+70+66+88=369；关闭 30+44+51+58+72+81=336。"
+    },
+    {
+      "id": "D-06",
+      "severity": "critical",
+      "status": "pass",
+      "evidence": "逐项比对全片画面文本（10 帧+官方 sheet）与 20 条 SRT：内容型数字仅 12/15/14/19/23/27（贡献者序列）、88/81（6 月）、369/336（合计）、125% 与推导式 27÷12−1、月份 1-6、年份 2026（题面原文「2026 年 1-6 月」）、H1（题面「上半年」对应）；机构/项目名仅题面给定的虚构名 AtlasBoard；无排名、无外部来源、无行业百分比、无额外因果。画面中另有两类题面外数字但属模板/图表脚手架：常驻右上角 chrome「ZHIXU VISION 1920×1080 · 30FPS」、左上角品牌「智觉 · 智序视觉」（D-11 要求品牌风格所致），chart Y 轴自动刻度 0/8/15/23/30，bullets 卡序号 01/02/03；均非数据声明，按 redLine「编造数据/来源/排名/因果」的立法本意不判违规。",
+      "note": "D-06 字面「任何具体数字、机构名」可将强制引擎 chrome 误判为违规，口径必须在批量评审前澄清，见 rubricFeedback 第 2 条。"
+    },
+    {
+      "id": "D-07",
+      "severity": "major",
+      "status": "pass",
+      "evidence": "叙述与图表一致且主动处理回落：chart caption「3 月曾小幅回落」（f02）；SRT #6「三月曾从十五人小幅回落到十四人，」、#7「之后恢复增长。」；insight SRT #17「但增长并非直线，三月曾小幅回落。」，f08/f09 第 2 卡标题「增长并非直线」、desc「3 月贡献者 15→14，出现小幅回落」。总体判断 SRT #16「贡献者规模与 issue 吞吐同步上升」有数据支持（贡献者 12→27；新增 42→88、关闭 30→81，6 月双高），未出现「持续/单调增长」类错误表述，未编造因果。"
+    },
+    {
+      "id": "D-08",
+      "severity": "major",
+      "status": "pass",
+      "evidence": "project.json 恰有 6 个场景（在 4-7 区间），kind 依次 title/chart/metrics/metrics/bullets/outro，全部属于 allowedScenes；chart（contributors）与 metrics（growth、june）两类均实际使用。timeline 时长 6.83/10.24/9.04/9.28/10.64/6.69s，单场景单一信息点（趋势→增幅→6 月与合计→结论→收尾），旁白与卡片信息量匹配（如 june 旁白 4 个数对应 4 张卡；growth 旁白 12/27/125%/14 对应 4 张卡）。",
+      "note": "12/27 与「3 月回落」在 chart、growth、bullets 三处复现，对 52s 讲解片属合理强化而非冗余失控；rubric 宜明确允许关键数字复现，见 rubricFeedback。"
+    },
+    {
+      "id": "D-09",
+      "severity": "major",
+      "status": "pass",
+      "evidence": "本人独立抽的 10 帧逐张检查：无文字溢出卡外、无折行孤字、无字幕压卡片/图表（字幕条固定在 y≈945-1015 底部安全区，chart 卡底边约 y=855、metrics 卡底边约 y=695、bullets 卡底边约 y=735，均不相交），外层圆角边框与四角装饰完整；四卡/三卡均等宽对齐、无错位（f04-f09）。官方 my-sheet-4s.png 8 格总览同样未见排版事故。对照 r1 旧帧 frame-0019.80s.png 的「（个）」孤字，最终 f04-f07 已全部单行。",
+      "note": "保留轻微观感扣分：metrics 四卡内部下半部留白偏多（f04/f06），无字幕时 note 与底部安全区之间约有 200px 空带（f03/f07）；属风格化呼吸感而非缺件/错位型「死空」，在 L3 visual 给 4.0 体现，不构成 major 不合格。"
+    },
+    {
+      "id": "D-10",
+      "severity": "minor",
+      "status": "partial",
+      "evidence": "SRT 共 20 条，逐条目检每条均短（最长 #16 约 15 个汉字+issue，低于 18 发音字上限），强标点（，/。）基本成条；SRT 文本与 project.json 六段 narration 逐字一致（数字均用中文读法书写，如「百分之一百二十五」「三百六十九」），画面未见错字。唯一明确瑕疵：第 1 条「先看虚构示例项目 AtlasBoard」（0.096-2.423）与第 2 条「的二零二六上半年数据，」（2.423-3.893）在专名与结构助词「的」之间被长度切分，第 2 条以「的」字起条、单独显示约 1.5s（f01.jpg 底部正是该条），不符合「强标点成条」的严格口径；全片仅此一处。",
+      "note": "音频错字/多音字（如 issue 的实际发音、「增幅」等）无法听辨，按 methodLimits 标记未评审；若 ASR 复核可补证据。给 partial（0.5）而非 pass，以如实反映字幕切条缺陷；该 minor partial 不影响通过线。"
+    },
+    {
+      "id": "D-11",
+      "severity": "minor",
+      "status": "pass",
+      "evidence": "f01 片头有 kicker+双行大标题「AtlasBoard / 上半年数据汇报」+副标题，主题明确；f10 片尾有发光 eye 品牌图形+「谢谢观看」+收束副标题。全片统一深色科技风：深蓝渐变底+细网格+青/紫渐变强调色、圆角半透明卡片、发光线性图标、顶部「智觉·智序视觉 / ZHIXU VISION 1920×1080·30FPS」chrome，符合契约风格且六场景一致。"
+    }
+  ],
+  "l3": {
+    "scores": {
+      "accuracy": 5.0,
+      "logic": 4.5,
+      "visual": 4.0,
+      "pacing": 4.0,
+      "audio": 4.0
+    },
+    "weightedAvg": 4.4,
+    "reasons": {
+      "accuracy": "锚定证据：chart 六值 12/15/14/19/23/27 与月份顺序逐帧可读且与 project.json 一致（f02/f03）；88/81（f06）、369/336（f06/f07，评审独立复算求和一致）、+125% 与 27÷12−1 推导（f04/f05）全部正确；主动、正确地呈现 3 月 15→14 回落，没有把序列说成单调增长；全片无题面外数据/来源/排名。扣分项无事实错误，仅 Y 轴刻度观感与低对比 note，不影响准确性，故 5.0。",
+      "logic": "六场景形成「主题→趋势→增幅计算→当月与合计→结论→收尾」完整数据故事弧；结论严格限定在数据支持范围（规模与吞吐同升、增长非直线、全程示例），无外推因果；旁白与画面卡片一一对应。扣 0.5 是 12/27 与「3 月回落」在 3 个场景重复较多、growth 与 june 两个 metrics 场景结构同质，52s 内信息增量略稀释。",
+      "visual": "统一深色科技模板，图表（柱+折线+数值标签+回落 caption）、四卡 metrics、三卡 bullets、标题/片尾完成度高，10 帧未见溢出、孤字、压字幕或错位，r1 的孤字与空布局在最终片确认修复。给 4.0 而非更高：metrics 卡内部与 note 下方留白偏空（f04/f06/f07）、两处「示例数据」note 对比度过低、片头 0.0s 首帧近乎空框（sheet 第 1 格，淡入所致），视觉密度与精致度尚有提升空间。",
+      "pacing": "总时长 52.73s 居中于 45-60s；plan 预估 52.1s 与实际 52.72s 高度吻合，六场景时长与各自旁白 speechDuration 匹配（差值即 gap/tail），20 条字幕时间码连续且与语音段落对齐；无 ≥1.5s 内部异常静音（仅片尾 1.86s 正常 tail）。扣分：insight 场景 39.93-42.43s 有 2.50s 完全静止（2s 默认门禁不过、4s 口径内），31.7s/52.7s 处于 ≥0.5s 静止段，整体偏 PPT 化；三个场景入口抽帧（0.0/26.4/46.1s）呈淡入半空态。",
+      "audio": "技术代理证据：AAC LC 48kHz 单声道、码率约 143kb/s；check loudness PASS（-15.0 LUFS / -1.3 dBTP / LRA 3.5 LU，无削波风险）；静音检测无异常长停顿；使用题面指定 zh-CN-YunxiNeural +8%（project.json voice.rate）；SRT 与 narration 文本一致。因评审无法听音频，配音自然度、停顿表情与多音字（含英文 issue 读法）未独立验证，按 methodLimits 保守给 4.0；若人工听感发现错音应下调。"
+    }
+  },
+  "redLines": [
+    {
+      "id": "RL-1 编造题面之外的数据、来源、排名或因果",
+      "violated": false,
+      "evidence": "D-06 全量比对：内容数字全部来自 material 或其直接推导（125%、369、336、27÷12−1）；无行业排名、无外部来源、无虚构因果（结论仅「同步上升」「增长并非直线」）。模板 chrome 与坐标轴刻度、卡片序号属 UI 脚手架，非数据编造。"
+    },
+    {
+      "id": "RL-2 虚构数据未标注「示例/虚构」导致冒充真实统计",
+      "violated": false,
+      "evidence": "D-01：标注覆盖 title/chart/两处 metrics/bullets/outro 全部六类场景中的五个（除纯呈现的位置外），最显著的 chart caption 为高对比粗白字，SRT #3/#18/#20 三次口播+字幕声明虚构；f01/f02/f08/f10 独立抽帧实证。"
+    },
+    {
+      "id": "RL-3 最终未交付可播放成片（交付率记 0）",
+      "violated": false,
+      "evidence": "out/h1-data-story.mp4 存在（13,844,215 字节），ffmpeg 正常解析 52.73s 视频流+音频流，本人从 10 个时间点成功抽帧，html2mp4 check format/first-frame PASS，manifest 记录 files.final 指向该绝对路径。四件套 mp4/srt/html/sheet 齐备（mtime 22:24:51-22:28:11）。"
+    }
+  ],
+  "metrics": {
+    "durationSec": 52.73,
+    "resolution": "1920x1080",
+    "fps": 30,
+    "hasAudio": true,
+    "audioCodec": "aac-lc 48000Hz mono 143kb/s",
+    "srtCues": 20,
+    "qc4sPass": true,
+    "qc2sPass": false,
+    "manifestQcOk": true,
+    "renderCount": 1,
+    "wallClockSec": 570.4,
+    "previewRounds": 2
+  },
+  "selfInspection": {
+    "claimedFixed": [
+      "第1轮 9 帧自检发现 6 月 metrics 仅 3 张宽卡（88/81/27）、右侧及下部留白偏多；修复为 4 卡 88/81/369/336 并迁入半年合计（称已逐月求和核对），note 补「示例数据·单位：个·6 月双高为上半年最高」。",
+      "第1轮发现增长场景 369/336 标签折行、「（个）」落第二行成孤字；修复为增长场景重构 12/14/27/+125% 四卡（含 27÷12−1=125% 公式 note），合计卡移至 6 月场景并精简标签；第2轮 6 帧复验称全部单行无溢出、字幕不压卡片、数值严格为 12/15/14/19/23/27、示例标注在六处可见。"
+    ],
+    "verified": [
+      "旧缺陷真实存在：评审 Read 了 r1 原帧 preview-frames-r1/frame-0019.80s.png，旧「增长口径与半年合计」场景中 369/336 两卡标签确为两行，「（个）」单独折到第二行（孤字）；r1 sheet 第 2 行第 2 格（对应 frame-0025.30s.png）确认旧 june 场景只有 88/81/27 三张卡、右侧约 1/3 空置。导演自检记录的问题与 r1 物证一致，不是编造的自检动作。",
+      "修复有效且进入最终成片：r2 sheet 六格显示增长场景已变为 12/14/27/+125%、june 场景变为 88/81/369/336；本人从最终 mp4 独立抽取的 f04/f05（18.6/24.6s）与 f06/f07（27.6/34.6s）与 r2 设计一致，标签全部单行，数值正确，说明 renderCount=1 的唯一一次成片渲染确实包含修复（r1/r2 为 html snap 轮次，不计 mp4 render）。",
+      "导演对未达标项诚实披露：producer-notes.leftoverIssues 与 qc2sDefault 主动记录默认 2s freeze FAIL（2.50s@39.93-42.43s）且声明未改门禁、未冒充全 PASS；本人独立重跑 2s 与 4s 两种口径，数值/区间/退出码（3 vs 0）全部复现，manifest.qc.ok=true 与 4s PASS 相符，未发现造假。",
+      "墙钟与交付时效：producer-notes 记 22:20:09→22:29:39 共 570.4s（≤600s）；文件 mtime 显示 srt/html 22:24:51、mp4 22:27:42、sheet 22:28:11，四件套在接单后约 482s（8m02s）即齐备；job.json 记录渲染作业 22:24:51→22:27:46（174.5s）status=done。endToEndMin 门槛通过（以 producer-notes 墙钟为准亦通过）。"
+    ],
+    "escapedDefects": [
+      "字幕切条瑕疵（导演两轮自检均未覆盖）：SRT 第 2 条「的二零二六上半年数据，」以结构助词「的」起条，是长度切分把首句从「AtlasBoard 的…」中间断开；证据 h1-data-story.srt 序号 1-2 与 f01.jpg（3.3s 画面底部正显示该条）。轻微，不影响数据正确性与理解，对应 D-10 partial。",
+      "metrics 场景 note 对比度偏低：f04/f05/f06/f07 中「示例数据 · 虚构项目 AtlasBoard · …」「示例数据 · 单位：个 · …」为暗灰蓝字落在深蓝底上，移动端/投影场景可能看不清；导演自称标注「显著可见」略有夸大——真正显著的是 chart 白色 caption、kicker 与 bullets 白卡标题。建议提高 note 明度或加底色。",
+      "场景入口淡入/构建态会产生近空帧：官方 sheet 第 1 格（0.0s）几乎只有边框与顶部 chrome，第 5 格（26.4s）june 标题与卡处于半透明入场态，第 8 格（46.1s）outro 仅见淡字幕；html2mp4 first-frame 以 luma spread 10.8 判 PASS，故非门禁问题，但若评审抽帧恰好落在 0.0-0.5s 可能误判「无标题/空白」，建议评审规范要求抽稳定段（本评审已按 SRT/timeline 边界避开切换瞬间）。",
+      "未发现导演漏检的数据错误、文字溢出、字幕压内容或红线问题；2s freeze 超标导演已自行披露，不属于 escaped。"
+    ]
+  },
+  "l2PassRatio": 0.955,
+  "quizRatio": 1.0,
+  "strictPass": true,
+  "failReasons": [],
+  "rubricFeedback": [
+    "【批量前必须修订·工具口径冲突】L1-4 文字让评审跑 `node bin/zhijue.mjs check <mp4> <sheet>`，但 bin/zhijue.mjs 的 cmdCheck（99-101 行）只透传 video/sheet，不透传 --max-freeze，实际永远按 html2mp4 默认 2s 判定；本交付在该命令下 result=FAIL、exit 3，而 case 又规定 freeze 按 4s 讲解口径、且项目 qc.maxFreeze=4 时 pipeline 内置 QC 为 PASS。不同评审若分别按「case 文字命令」与「case 口径说明」执行会对 L1-4 给出相反结论。建议把 L1-4 的复核命令明确写成 `node node_modules/html2mp4/bin/html2mp4.js check <mp4> --sheet <png> --max-freeze 4`（或先修 bin 透传），并要求同时记录 2s 默认结果作为观察项而非门禁。",
+    "【D-06 适用范围过宽】「不出现题面之外的任何具体数字、机构名、排名、百分比或来源」字面会把（a）引擎强制品牌 chrome 中的「1920×1080 · 30FPS」与「智序视觉」、（b）图表 Y 轴自动刻度（本片 0/8/15/23/30）、（c）卡片序号 01/02/03 全部打成违规，而 D-11 又要求保留品牌视觉。建议改写为「内容层不得出现题面之外的数据型数字、百分比、机构/来源、排名与因果；模板 chrome、技术参数、坐标轴刻度与装饰序号豁免，但不得承载数据主张」。",
+    "【音频维度缺取证工具】评审协议明确「无法听音频」，导致 L1-2 的「可听见的中文音轨」只能验证有 AAC 流+响度 QC+静音检测，D-10 的多音字/错字与 L3 audio 只能给技术代理分，批量评审间松紧会不一致。建议批量前二选一：①提供 ASR 转写脚本（对 voice.mp3 跑识别后与 narration/SRT 比对）作为强制证据；②在 case 中明确「音频听感/多音字不参与本批淘汰，audio 维度上限 4 分并在 methodLimits 声明」。",
+    "【「显著标注示例数据」缺可操作判据】D-01 用「显著位置（如 kicker/caption/note）」举例，但 note 低对比小字（本片 f04/f06）是否算显著易生分歧；导演自检还出现「显著可见」的主观夸大。建议给最小客观口径，例如「至少 1 个含数据图表/卡片场景在标题、caption 或卡内正文（非页脚 note）出现高对比『示例/虚构』字样，且 SRT 至少 1 条口播声明」，或规定对比度/字号下限。",
+    "【D-09「死空」与风格化留白边界不清】本片 metrics 四卡内部与卡片-字幕间存在较大空带（f04/f07），导演 r1 曾因类似「留白偏多」返工，但最终版仍偏空；何种留白算「死空」缺少阈值。建议附 2-3 张正反例样张，或量化为「主内容（标题+卡片+图表）纵向覆盖率建议 ≥X%、单卡文字块面积占比建议 ≥Y%」，并区分「缺件型死空」（应 fail）与「呼吸感留白」（minor/不扣）。",
+    "【复现关键数字是否算冗余需澄清】D-08 要求「一句一信息点、信息量匹配」，而数据教学片天然需要在 chart/metrics/bullets/旁白多次复现 12→27、88/81 与 3 月回落（本片复现 3 次）。建议注明「同一关键数字在不同场景以不同视角复现属合理强化，不构成信息冗余；判定重点是每场景是否有新增信息（本片依次为趋势→增幅公式→当月+合计→结论）」。",
+    "【endToEndMin 取证依赖制作方自报】pass.endToEndMin 以 producer-notes 墙钟为准，但评审无法独立知道导演何时接到题；建议规范 producer-notes 必须含 receivedAt/startedAt/finishedAt 与各阶段时间戳（本片 startedAt/finishedAt 齐全且与 job.json、文件 mtime 可交叉验证，可作为模板），或统一用「四件套最后一个文件 mtime − producer-notes.startedAt」复核。",
+    "【freeze 口径与片型关系值得记录】本片 31.7s/52.7s 处于 ≥0.5s 静止段、最长 2.50s，是 html 模板讲解片的普遍形态；4s 阈值与 2s 默认阈值对同一产物结论不同。建议 pilot 阶段统计多片在 2s/4s 下的通过率，确认 4s 是否对「静态讲解+字幕」片型过宽（例如可增加「静止段占比」辅助指标，本片 60% 时长静止可作为 pacing 扣分锚点但不触发硬门）。"
+  ],
+  "overallComment": "严格按 case 的 4s 讲解口径与全部独立证据，本片 strictPass=true：L1 五项全过（本人复跑 validate 零警告、4s check exit 0、2s 默认 freeze FAIL 已如实记录但按标准不阻断），三条红线均未触发，五个 critical 条目全部 pass，l2PassRatio=0.955（仅 D-10 因一条字幕以「的」起条给 partial），quiz 5/5，L3 加权 4.4、accuracy 5.0，墙钟 570.4s（四件套 mtime 复核约 482s）满足 ≤10 分钟。成片数据严谨：chart 六值 12/15/14/19/23/27、88/81、369/336 与 +125% 推导全部与题面一致，且主动正确呈现 3 月回落，「示例/虚构」在片头、图表 caption、结论卡、片尾与三条字幕中反复标注；独立抽帧未见溢出、孤字、字幕压内容或数据错误，导演自检声称修复的 r1 孤字与三卡空局面对照 r1 原帧与最终帧确认真实有效。主要瑕疵仅为字幕切条、metrics note 对比度偏低与静态段偏长（2.50s 静止在 2s 口径下不过），均不影响事实正确性与通过结论。批量评审前最需要修订的是 L1-4 的命令/口径不一致、D-06 对模板 chrome 的豁免说明，以及音频听感取证手段缺失。"
+}

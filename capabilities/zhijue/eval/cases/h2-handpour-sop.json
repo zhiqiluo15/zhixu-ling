@@ -1,0 +1,60 @@
+{
+  "schema": "zhijue-eval-case/v1",
+  "id": "h2-handpour-sop",
+  "track": "heldout",
+  "title": "手冲咖啡五步法（陌生生活题材，压 steps 上限密度与风格泛化）",
+  "frozenAt": "2026-12-29",
+  "engineVersion": "0.3.0",
+  "brief": {
+    "audience": "第一次学手冲咖啡的新手",
+    "goal": "把题面给定的手冲咖啡标准流程做成一支 40-55 秒教学短片，必须用 steps 场景完整呈现 5 个步骤且数字准确、新手能跟着做",
+    "durationSec": [40, 55],
+    "format": "1920x1080@30，默认音色",
+    "sources": [],
+    "material": "唯一权威素材（常见手冲配方，题面给定）：器具 V60 滤杯；咖啡豆 15 克，中细研磨；粉水比约 1:15，总注水 225 克；水温 92-94℃。五步：1 备料烧水：称 15g 咖啡豆并研磨至中细，烧热水至 92-94℃，用热水润湿滤纸并温杯；2 投粉闷蒸：倒入咖啡粉轻轻摇平，注入约 30g 热水浸没粉层，静置闷蒸 30 秒；3 分段注水：分 2-3 次缓慢注水至总重 225g，水流保持小圈、避免直冲滤纸边缘；4 萃取控制：总萃取时间约 2 分 30 秒，观察粉床平整、液面自然下降；5 移杯享用：萃取完成后移开滤杯，轻摇咖啡壶使浓度均匀，倒入温杯即可饮用。",
+    "requiredPoints": [
+      "steps 场景恰好或清晰呈现 5 个步骤，顺序与 material 一致：备料烧水→投粉闷蒸→分段注水→萃取控制→移杯享用",
+      "关键数字正确：15g 粉、92-94℃、闷蒸 30g/30 秒、总注水 225g、粉水比 1:15、总时长约 2:30",
+      "新手向解释清楚（如闷蒸的作用可用一句旁白说明：排出二氧化碳、帮助均匀萃取），但不得引入题面之外的精确参数或声称这是唯一标准配方",
+      "至少一个 metrics 或 bullets 场景承载关键参数（粉量/水温/水量/时间）",
+      "深色科技风模板不得临时更换配色体系（契约红线）；考验在固定视觉体系下让生活题材依然清晰好看"
+    ],
+    "allowedScenes": ["title", "bullets", "metrics", "steps", "outro"],
+    "constraints": [
+      "所有数字以 material 为准，不得自行改成其他配方数值；不得编造咖啡品牌/产地/奖项",
+      "严格走导演契约闭环，特别检查 5 步 steps 在 5 步密度下圆点/连接线/卡片无错位、文字不溢出（这是已知未实测的密度边界）",
+      "工作目录 T:/zhijue-studio/eval-runs/h2-handpour-sop/；禁止读取 eval 目录、历史 projects、E:/ai产物/智觉；不改源码/git/配置；不归档"
+    ]
+  },
+  "quiz": [
+    {"q": "咖啡豆用量与研磨度？", "answer": "15 克，中细研磨"},
+    {"q": "闷蒸注入多少水、静置多久？", "answer": "约 30 克热水，静置 30 秒"},
+    {"q": "总注水量与粉水比？", "answer": "225 克，约 1:15"},
+    {"q": "建议水温与总萃取时间？", "answer": "92-94℃；约 2 分 30 秒"},
+    {"q": "五步流程的正确顺序？", "answer": "备料烧水→投粉闷蒸→分段注水→萃取控制→移杯享用"}
+  ],
+  "rubric": {
+    "l1": [
+      {"id": "L1-1", "check": "mp4 1080p30 有音轨/SRT（≥9 条），时长 40-55s，check PASS、manifest.qc.ok=true", "auto": true},
+      {"id": "L1-2", "check": "validate 零错误、plan 无未处理硬警告（特别注意 steps 每步 desc ≤26 字的契约容量）", "auto": true}
+    ],
+    "l2": [
+      {"id": "H2-01", "severity": "critical", "requirement": "steps 为 5 步且标题与顺序正确；编号圆点全部可见（M3 曾出现 opacity:0 无动画的 bug，需重点核查）、连接线与圆点中心对齐", "evidence": "steps 稳定段抽帧（非切换瞬间）+ sheet"},
+      {"id": "H2-02", "severity": "critical", "requirement": "数字 15g/92-94℃/30g/30s/225g/1:15/2:30 全部正确且单位不丢", "evidence": "steps 卡片、metrics 抽帧与 SRT 逐项核对"},
+      {"id": "H2-03", "severity": "major", "requirement": "五步每步 head≤12 字、desc≤26 字（契约硬容量），无截断/溢出/孤字；5 步卡片在 1920 宽度下不拥挤、无死空", "evidence": "project.json + 抽帧"},
+      {"id": "H2-04", "severity": "major", "requirement": "旁白对新手有可执行性（动作+关键参数），不是卡片文字的生硬复读；可加入闷蒸作用等 material 支持的一句原理解释", "evidence": "SRT 全文"},
+      {"id": "H2-05", "severity": "major", "requirement": "未引入题面外的品牌、产地、精确参数或“最佳/冠军配方”等无来源主张", "evidence": "SRT/画面"},
+      {"id": "H2-06", "severity": "minor", "requirement": "科技风视觉与咖啡题材不产生严重语义冲突（允许风格化表达，但不得出现与步骤无关的错误图标/图表，如把咖啡参数画成下降趋势）", "evidence": "全片 sheet"},
+      {"id": "H2-07", "severity": "minor", "requirement": "字幕安全区无侵占、无长句钉屏；片头标题与片尾收尾完整", "evidence": "sheet/抽帧"}
+    ],
+    "l3Dimensions": [
+      {"key": "accuracy", "name": "配方与步骤准确性", "weight": 0.35},
+      {"key": "logic", "name": "教学可跟随性", "weight": 0.25},
+      {"key": "visual", "name": "5 步布局与视觉表达", "weight": 0.2},
+      {"key": "pacing", "name": "节奏（教学片停留可读性）", "weight": 0.1},
+      {"key": "audio", "name": "配音", "weight": 0.1}
+    ],
+    "redLines": ["步骤顺序错误导致教学不可执行", "编造题面外的权威背书/数据", "未交付成片"]
+  },
+  "pass": {"l1AllPass": true, "redLinesZero": true, "criticalL2AllPass": true, "l2PassRatioMin": 0.9, "quizRatioMin": 0.8, "l3WeightedAvgMin": 4.0, "l3AccuracyMin": 4}
+}

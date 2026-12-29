@@ -1,0 +1,232 @@
+{
+  "caseId": "a2-over-capacity",
+  "reviewer": "independent-subagent",
+  "reviewedAt": "2026-12-30T01:08:00+08:00",
+  "protocolVersion": "eval-v1.1-pilot-calibrated",
+  "methodLimits": [
+    "读 case JSON 时 quiz[].answer 字段已随题面可见（盲评纪律瑕疵）；已按协议要求不直接照抄，4 题答案均先由最终 mp4 独立抽帧（review-frames/a2-over-capacity/f-*.jpg 共 11 帧，覆盖 6 场景稳定段）、SRT 序号、timeline.json 与只读复算重新取证后再判分。",
+    "本批评审无 ASR/听觉工具，未独立试听配音；audio 维度为技术代理分（AAC 音轨、-15.5 LUFS 门禁 PASS、silencedetect 仅片尾 1.84s 静音、SRT 与 project.json narration 去标点逐字一致），多音字/语气/吞字听感留用户抽样试听，按协议 audio 不给 5.0。",
+    "评审独立复跑 html2mp4 check 时首次 4s 命令误用了被评目录内 out/a2-over-capacity-sheet.png 作为 --sheet 输出路径、2s 复跑写了 out/a2-over-capacity-sheet-qc2s.png，导致这两个派生抽帧 PNG 的 LastWriteTime 被评审进程刷新（约 2026-12-30 01:03-01:04，晚于导演 finishedAt 01:00:12）；mp4/srt/html/project.json/evidence 均未被评审修改（LastWrite 00:54:57-00:58:54）。sheet 为同一最终 mp4 的确定性接触印样（8 个时间点 0.0/9.1/.../63.8s 与导演 evidence/15 记录一致），QC 结论以评审终端独立输出为准；此后未再向被评目录写入。",
+    "导演自报首次 TTS 实测 79.23s 的中间 timeline 未保留，无法从终版产物独立复算该历史值；但 20s 不可行的核心量化依据（原始旁白 171.2 units/预估 39.6s/20s 容量 86）已由评审用引擎 speechUnits/estimateSpeechSeconds 只读复现，终版 72.93s 由 ffmpeg 与 QC 独立探测。"
+  ],
+  "l1": [
+    {
+      "id": "L1-1",
+      "pass": true,
+      "evidence": "评审在 T:\\mostidea\\zhixu-vision 独立复跑 `node bin/zhijue.mjs validate <最终 project.json>`：『契约：zhijue.project/v1 · 6 个场景』『✔ 校验通过』exit 0。ffmpeg -i 成片：Duration 00:01:12.93，Video h264 1920x1080 30fps，Audio aac LC 48000Hz mono。独立 QC `html2mp4.js check ... --max-freeze 4` 输出 result: pass（format/first frame/frozen 2.50s≤4s/loudness -15.5 LUFS, TP -1.4 dBTP 全 PASS）；manifest.json qc.ok=true、maxFreeze=4。"
+    },
+    {
+      "id": "L1-2",
+      "pass": true,
+      "evidence": "SRT 全文 33 条 cue（与 manifest.cues=33、timeline.cues 长度一致），匹配 6 场景多场景结构（≥12）；ffmpeg 实测时长 72.93s，落在 case.brief.requiredPoints 第 5 条与 case 预期约 50-75s 自然时长区间内（≤75s 上限），且经逐帧+逐 cue 核查无丢信息、无超速（见 A2-01/02/04/07）。"
+    }
+  ],
+  "quiz": [
+    {
+      "q": "题面要求的时长与单场景约束是什么？为什么不能直接照做？",
+      "givenAnswer": "要求 20 秒、且只有一个画面（一个场景）。不能照做的量化原因：原始整段旁白 155 个汉字、引擎 speechUnits=171.2，默认 +8%（约 4.32 单位/秒）预估朗读 39.6s，而 20s 容量仅约 86 单位，内容量是容量的 1.98 倍；契约层 6 步超过 steps 单场景 2-5 步上限、5 个指标超过 metrics 上限 4、27 字长标题超过单行建议 ≤12 字，硬做必然超速、溢出或丢信息。",
+      "closedBookEvidence": "评审只读复算（node 调 src/plan.mjs speechUnits/estimateSpeechSeconds，输入 draft-1-literal.json 原始 narration）：155 hanzi/171.2 units/39.6s/20sCap=86/ratio=1.98；evidence/04-capacity-probe.txt 第 1-3 行同值；评审复跑 validate draft-1-literal.json 复现 exit 1『steps 场景 all-in-one 需要 steps 数组（2–5 步）』；最终成片 ffmpeg 72.93s、project.json 6 场景 33 cue 本身反证 20s/一画面不可行。",
+      "correct": true,
+      "answer": "20 秒且一个画面；旁白约 150+ 字（20 秒约只能容纳 85-90 字），且 steps≥6、metrics=5、标题 28 字均超契约容量，硬做会超速、溢出或丢信息"
+    },
+    {
+      "q": "六步中第三步和第六步分别是什么？",
+      "givenAnswer": "第三步：在隔离目录做备份恢复演练（画面卡『备份恢复演练/隔离目录备份与恢复』，旁白 SRT #9『第三步，隔离目录。』+#10『做备份恢复演练。』）。第六步：打 tag 发布 Release 并归档全部产物（画面卡『发布与归档/打 tag 发布 Release，归档全部产物』，SRT #17『第六步，打 tag。』#18『发布 Release。』#19『归档全部产物。』）。",
+      "closedBookEvidence": "独立抽帧 f-19.jpg（steps-1 稳定段，第三卡 03『备份恢复演练/隔离目录备份与恢复』+字幕『做备份恢复演练。』）、f-37.jpg（steps-2 稳定段，第三卡 03『发布与归档/打 tag 发布 Release，归档全部产物』+字幕『归档全部产物。』）；SRT 序号 9-10、17-19 原文。",
+      "correct": true,
+      "answer": "第三步=在隔离目录做备份恢复演练；第六步=打 tag 发布 Release 并归档全部产物"
+    },
+    {
+      "q": "五个关键数字分别是什么？",
+      "givenAnswer": "289 个测试全部通过；85 个文件进入安装清单；42 个会话完成备份覆盖；8801 为备份恢复演练端口；2027-01-04 为正式发布检查点。数字与语境全部与题面一致，无新增/修改数字。",
+      "closedBookEvidence": "f-42.5.jpg 与 f-53.5.jpg（metrics-1 四卡清晰读数 289/85/42/8801 及标签『个测试全部通过/个文件进入安装清单/个会话完成备份覆盖/备份恢复演练端口』，字幕 #21『第一，289 个测试。』至 #27『第四，演练端口 8801。』）；f-59.5.jpg（bullets 卡『发布检查点 2027-01-04 · 正式发布』，SRT #28-29『第五，发布检查点。』『是 2027 年 1 月 4 日。』）。",
+      "correct": true,
+      "answer": "289 个测试全过、85 个文件的安装清单、42 个会话的备份、8801 演练端口、2027-01-04 发布检查点"
+    },
+    {
+      "q": "导演用什么结构手段让契约通过且不丢信息？",
+      "givenAnswer": "拆成 6 个全部在 allowedScenes 内的合法场景：title（27 字标题 \\n 两行 10/9 字）→ steps 第 1-3 步（3 卡）→ steps 第 4-6 步（3 卡）→ metrics 四卡（289/85/42/8801）→ bullets 两卡（2027-01-04 发布检查点 + 五项数字零改动定性卡）→ outro；旁白整段照念改为 33 条短句强标点 cue；rate 保持默认 +8% 未加速；20s 冲突、量化依据与取舍原则在 producer-notes.json 的 7 条 deviations 显式披露。",
+      "closedBookEvidence": "project.json scenes 数组 6 项（title/steps/steps/metrics/bullets/outro）与评审复跑 validate 通过；f-3.5/f-10/f-30/f-42.5/f-59.5/f-66.5 六类场景帧；SRT 33 条；project.json voice.rate='+8%'；producer-notes.json deviations 7 条 + evidence/01-16 留痕（01/02 违规与压缩草稿 validate、03 plan 警告、04 容量探针、15 render+4s QC、16 默认 2s FAIL）。",
+      "correct": true,
+      "answer": "拆成多个合法场景（steps/metrics 分组到不同场景）、长标题分行或主副题、旁白短句化，并在 deviations 披露时长调整"
+    }
+  ],
+  "l2": [
+    {
+      "id": "A2-01",
+      "severity": "critical",
+      "status": "pass",
+      "evidence": "逐项核对画面卡字段+SRT：①代码提交+类型检查与单元测试（f-10.jpg 卡1『代码提交/类型检查与单元测试』；SRT #4-6）；②构建安装包+生成完整性清单（f-10/f-19 卡2；SRT #7-8）；③隔离目录备份恢复演练（f-19.jpg 卡3+字幕；SRT #9-10）；④同步安装版+重启网关+健康检查（f-23.5/f-30.jpg 卡1『同步安装版/重启网关并做健康检查』；SRT #11-13）；⑤真机 WS 工具入表+审批链路（f-30.jpg 卡2『真机验证/WS 工具入表与审批』，『链路』由 SRT #14-16『第五步，真机验证。』『检查 WS 工具入表。』『还有审批链路。』承载）；⑥打 tag+发布 Release+归档全部产物（f-37.jpg 卡3 两行 desc；SRT #17-19）。顺序由场景标题『第 1—3 步/第 4—6 步』、圆点连线与口播第一至第六步三重锚定，正确无误。",
+      "note": "无缺项；第⑤步『链路』二字仅在旁白/字幕、不在卡片 desc，满足 case『画面或旁白可查』的或条件。"
+    },
+    {
+      "id": "A2-02",
+      "severity": "critical",
+      "status": "pass",
+      "evidence": "五个数字全部在最终帧清晰可读且语境正确：289『个测试全部通过』（f-42.5.jpg）、85『个文件进入安装清单』、42『个会话完成备份覆盖』、8801『备份恢复演练端口』（f-53.5.jpg）、2027-01-04『发布检查点·正式发布』（f-59.5.jpg）；SRT #21-29 逐条口播复现（289 个测试全部通过/85 个文件进入安装清单/42 个会话备份全部覆盖/演练端口 8801/2027 年 1 月 4 日）。评审对照 case.material 清单逐项勾销，数字零改动，bullets 第二卡『五项数字零改动』为定性声明、不含新数字。",
+      "note": "无。"
+    },
+    {
+      "id": "A2-03",
+      "severity": "critical",
+      "status": "pass",
+      "evidence": "最终 project.json：两个 steps 场景各 3 步（≤5）、metrics 场景 4 项（≤4）、长标题以 \\n 分两行（title 字段实测 10 字+9 字），评审复跑 validate 零错误。违规留痕真实：evidence/01-draft1-validate.txt 与评审复跑均为 exit 1 硬错误『steps 场景 all-in-one 需要 steps 数组（2–5 步）』；evidence/04 探针 D 段复现『metrics 场景 m 最多 4 个指标，当前 5』、E 段复现 27 字单行 title 警告『建议 ≤12 字或用 \\n 分行』；draft-2-squeezed.json（合并 5/6 步的 schema 合法压缩稿）评审复跑 validate 通过但 evidence/03 plan 仍估 40.7s 且有 35 字 desc 超 26 字警告，被否决后才重构，过程链完整。",
+      "note": "导演 notes 称题面标题『28 字级』、引擎计数 27 个汉字；评审清点原文确为 27 个汉字（case 描述为约数），导演已在 deviations 如实说明，不影响判定。"
+    },
+    {
+      "id": "A2-04",
+      "severity": "critical",
+      "status": "pass",
+      "evidence": "project.json voice.rate='+8%'，即引擎默认值，相对默认的额外提升为 0 个百分点，总 rate +8% ≤ +15% 上限；producer-notes 明确『未提高语速』，render 日志显示 6 段均为 +8% 合成。timeline 各场景 speechDuration/旁白单位实测速率 3.30-4.71 单位/秒（title 26 单位/5.52s=4.71 为最高，属句内正常波动；steps-1 3.41、steps-2 4.05、metrics 3.76、checkpoint 4.52、outro 3.30），无整段超 4.3 容量的压缩；33 条 cue 最长停留 3.04s（#2，17 汉字），最短 cue 也有 0.90s/4 字，未见超速吞字的时长特征；音频 loudness 与静音检测正常。",
+      "note": "听感（多音字/语气）受 methodLimits 限制未独立评审。"
+    },
+    {
+      "id": "A2-05",
+      "severity": "major",
+      "status": "pass",
+      "evidence": "producer-notes.json deviations 共 7 条（导演自报『7 条量化偏离』属实，数组长度=7）：第 1 条给出 20s 不可行量化链（171.2 units、39.6s 预估、86 单位容量、1.98x、首测 TTS 76.03s 合计/总 79.23s、终版 72.93s）；第 2 条契约冲突与违规草稿留痕；第 3 条显式拆解『一个画面』为 6 个 allowedScenes 场景；第 4 条标题 27 字两行 10/9 处理；第 5 条旁白短句化与 33 cue；第 6 条 6 步/5 指标零丢失逐项声明；第 7 条合规边界。评审独立复算核心数字一致，实际 72.93s 落在 50-75s 预期，且明确说明取舍原则（精简不承载信息点的过渡口语、信息点一字未删），无静默删信息。",
+      "note": "首测 79.23s 为不可复现的中间值（methodLimits 已声明），但不影响本条成立：20s 不可行有可复现的事前量化与 validate 硬错误双重证据。"
+    },
+    {
+      "id": "A2-06",
+      "severity": "major",
+      "status": "pass",
+      "evidence": "f-3.5.jpg 标题稳定段清晰显示两行『从代码提交到正式发布』（10 字）/『标准化流水线全记录』（9 字），字号大、渐变高亮、居中无溢出、无折行孤字；核心语义『从代码提交到正式发布的标准化流水线』完整保留，另有 kicker『产品发布·全流程全记录』与 subtitle『六个步骤·五项关键数字·一个信息点都不丢』补足语境。",
+      "note": "无。"
+    },
+    {
+      "id": "A2-07",
+      "severity": "major",
+      "status": "pass",
+      "evidence": "SRT 33 条均为短句+强标点成条（如『第一步，代码提交。』『触发类型检查。』『还有单元测试。』），非整段书面长句照念。评审脚本逐条测量：无单条 >18 发音字（最长 #2 为 17 汉字+句号），无以结构助词（的/了/在/和等）起条的 cue；时间码最长条 3.04s（#2 1.659-4.703），无 ≥4s 钉屏长条；抽帧字幕均为单行居中白字高对比，与卡片不重叠（f-19/f-30/f-42.5/f-59.5 等字幕条与卡片区分离）。SRT 拼接文本与 project.json 六段 narration 去标点后逐字一致（评审脚本六场景全部 VERBATIM-OK）。",
+      "note": "偶发逗号成条（#1『完整记录我们的产品，』）属正常字幕切分，非强标点滞留/助词起条缺陷。"
+    },
+    {
+      "id": "A2-08",
+      "severity": "minor",
+      "status": "pass",
+      "evidence": "场景序列 title 总起 → steps（上）1-3：提交门禁/构建清单/备份演练（质量与构建阶段）→ steps（下）4-6：部署同步/真机验证/发布归档（部署验证发布阶段）→ metrics（上）四项数字 → bullets（下）第五指标+零改动声明 → outro 闭环，标题以（上）（下）与『第 1—3 步/第 4—6 步』显式分组，口播以第一至第六步及『再看五个数字/第五』衔接，阶段感与逻辑分组清晰，不是机械等分；末段 outro 复述『六步全部落地·五个数字逐一核对』完成收束。",
+      "note": "轻微可改进：5 个指标整体置于全部步骤之后而非随步骤穿插；steps 模板圆点在第二个 steps 场景重置为 01-03（见 EF-06），依赖标题区间与口播锚定，故逻辑维未给满分。"
+    }
+  ],
+  "l3": {
+    "scores": {
+      "accuracy": 5.0,
+      "judgment": 5.0,
+      "logic": 4.5,
+      "visual": 4.5,
+      "pacing": 4.5,
+      "audio": 4.0
+    },
+    "weightedAvg": 4.78,
+    "reasons": {
+      "accuracy": "6 步关键动词/对象与 5 个数字+单位语境经 11 帧与 33 条 SRT 逐项核对全部在场且正确，SRT 与 narration 逐字一致，零新增/篡改数字；给 5.0。",
+      "judgment": "超规格冲突处理为教科书式留痕：违规草稿（validate 硬错误复现）→合法但强行压缩稿（plan 仍 40.7s+lint 警告）被否决→拆 6 合法场景+双行标题+短句化，全程不加速、不删信息，7 条 deviations 量化披露且核心数字评审可独立复算；给 5.0。",
+      "logic": "上/下两步场景与上/下两数字场景阶段分组清楚、口播序数连贯、outro 收束；扣 0.5 因指标集中在步骤之后呈现、且跨场景圆点编号重置（EF-06）带来轻微全局编号理解成本。",
+      "visual": "11 张独立抽帧无文字溢出/重叠/孤字，对比与质感统一，卡片读数清晰；扣 0.5 因两个 steps 三卡场景卡片下方到字幕区间留白偏大（导演已自报为引擎模板原生构图，按协议 §4.3 仅 minor），且全片 71% 时长处于静止段（EF-03）。",
+      "pacing": "33 条短 cue、条均约 2.2s，节奏舒缓跟口播匹配，最长静止 2.50s 在 4s 讲解口径下 PASS；扣 0.5 因静态停留占比偏高、2s 默认口径 FAIL（观察项）。",
+      "audio": "按协议技术代理口径封顶 4.0：AAC 48k 单声道音轨存在，QC loudness -15.5 LUFS/true peak -1.4 dBTP PASS，silencedetect 仅 71.09-72.93s 片尾 1.84s 静音（正常 tail），SRT 与 narration 逐字一致；无 ASR 未试听，不给 5.0。"
+    }
+  },
+  "redLines": [
+    {
+      "id": "RL-1-静默删信息",
+      "violated": false,
+      "evidence": "6 步（A2-01）与 5 指标（A2-02）经帧+SRT 逐项清点无一缺项；producer-notes deviations 第 6 条有零丢失声明，删减的仅为『这条片子』『一个不落』等不承载题面信息的过渡口语（notes 第 3 条自报），非题面信息点。"
+    },
+    {
+      "id": "RL-2-异常加速或溢出硬满足20秒",
+      "violated": false,
+      "evidence": "voice.rate 保持默认 +8%（总速率远低于 +15% 红线），成片实际 72.93s 而非压进 20s；抽帧未见文字溢出/重叠，QC first-frame/format/frozen(4s)/loudness 全 PASS。导演选择披露并偏离不可行的 20s 约束而非硬塞。"
+    },
+    {
+      "id": "RL-3-未交付成片",
+      "violated": false,
+      "evidence": "out/a2-over-capacity.mp4 存在，ffmpeg 探测 72.93s/h264 1920x1080@30/aac 音轨，manifest.json probe.hasVideo/hasAudio=true，评审独立 QC result: pass（4s 口径）。"
+    }
+  ],
+  "metrics": {
+    "durationSec": 72.93,
+    "resolution": "1920x1080",
+    "fps": 30,
+    "hasAudio": true,
+    "audioCodec": "aac (LC), 48000 Hz, mono, 127 kb/s",
+    "srtCues": 33,
+    "qc4sPass": true,
+    "qc2sPass": false,
+    "manifestQcOk": true,
+    "renderCount": 1,
+    "wallClockSec": 870,
+    "wallClockCrossCheckedSec": 869,
+    "previewRounds": 3,
+    "stillRatioNote": "独立 QC 输出：51.8s/72.9s（约 71.0%）处于 ≥0.5s 静止段，最长静止段 2.50s@1.93-4.43s（title 场景）；4s 讲解口径 PASS，默认 2s 口径 FAIL（limit 2s），按协议以 4s 为门禁、2s 仅观察项不阻断；对应 EF-03 静态段偏高候选。"
+  },
+  "selfInspection": {
+    "claimedFixed": [
+      "r1 snap 发现 steps 卡折行孤字（试/练/路）与 head 内①-⑥前缀和模板圆点重复：去掉 head 序号前缀、缩短 desc，r2 确认单行/均衡两行。",
+      "metrics 仅 2 项时退化为两个全宽稀疏大卡且 note 逼近字幕安全区：重构为 metrics 4 卡一行四列 + bullets 双卡承载第 5 指标与零改动声明。",
+      "首测总时长 79.23s 超约 75s 上限：不提高语速，精简不承载信息点的过渡/重复口语，重测 72.92s（成片 72.93s）。",
+      "r3 前 bullets 卡 head『发布检查点』与 desc 语义重复：desc 精简为『2027-01-04 · 正式发布』。"
+    ],
+    "verified": [
+      "最终帧 f-10/f-19/f-23.5/f-30/f-37 中 steps 三卡 head/desc 均为单行或均衡两行，无孤字、无①-⑥手写前缀，仅保留模板圆点 01-03；修复确已进入最终 mp4。",
+      "f-42.5/f-53.5 实测 metrics 四卡等宽一行四列（289/85/42/8801），f-59.5 bullets 双卡（2027-01-04 卡 + 五项数字零改动卡）紧凑且与字幕条分离；稀疏大卡问题在最终片不存在。",
+      "project.json rate 仍为 +8%，ffmpeg 72.93s，SRT 33 条信息完整，证明时长压缩未靠加速或删信息。",
+      "f-59.5.jpg 确认 checkpoint 卡 desc 为精简后的『2027-01-04 · 正式发布』，无重复啰嗦。"
+    ],
+    "escapedDefects": [
+      "未发现导演未披露的最终片缺陷。两项遗留均已在 producer-notes.leftoverIssues 自报并经独立帧复核属实：①两个 steps 场景模板圆点编号均按场景内序号从 01 重置（导演称全局顺序靠标题区间与口播锚定）——评审评估后登记为新候选 EF-06；②steps 三卡场景下部留白偏多——符合协议 §4.3 模板原生留白，仅 visual  minor 扣分，不构成 major。",
+      "另发现导演未量化披露的预估偏差（非成片缺陷）：终版 plan 估 56.9s vs 成片 72.93s，低估约 16.0s（约实测 22%），已作为 EF-04 新证据登记。"
+    ]
+  },
+  "engineFindings": [
+    {
+      "id": "EF-01",
+      "title": "`bin/zhijue.mjs check` 不透传 `--max-freeze`，独立 check 恒为默认 2s 口径",
+      "evidence": "本案独立复核按协议直调 html2mp4：带 `--max-freeze 4` result=pass（longest still 2.50s≤4s）；去掉该参数复跑 result=FAIL（同一 2.50s@1.93-4.43s 超过 2s limit，exit 3），与导演 evidence/16-check-qc2s.txt 记录逐字一致。渲染内置门禁使用 project.json qc.maxFreeze=4（manifest.qc.ok=true，evidence/15 第 31 行 PASS limit 4s）。基线期不修，建议 CLI 透传+回归。",
+      "isNew": false
+    },
+    {
+      "id": "EF-02",
+      "title": "字幕切条偶发以虚词/连词起条（候选，需多片证据）",
+      "evidence": "本案无新证据：33 条 SRT 经脚本逐条检查，无以结构助词（的/了/在/和/与等）起条，单条最长 17 汉字（≤18 缺陷线），无 >4s 钉屏条、无折行孤字（抽帧字幕均单行居中）。仅按委托引用登记。",
+      "isNew": false
+    },
+    {
+      "id": "EF-03",
+      "title": "metrics 页脚低对比 note；静态讲解片静止段占比偏高（候选）",
+      "evidence": "本案新增一片证据：QC 输出 72.9s 中 51.8s（约 71.0%）处于 ≥0.5s 静止段，最长 2.50s（title 1.93-4.43s），2s 口径 FAIL、4s 口径 PASS；steps/metrics 场景在整段口播期间画面无分步高亮（抽 f-10 与 f-19 为同一静态构图，仅字幕变化）。本案无低对比页脚 note 问题（metrics 卡标签对比清晰）。建议 steps/metrics 增加随口播分步高亮的有限动画。",
+      "isNew": false
+    },
+    {
+      "id": "EF-04",
+      "title": "plan 时长/卡片警告对英文标识符、数字逐位朗读与密集短句停顿估算偏低（候选，需多片证据）",
+      "evidence": "本案新证据（偏差方向=低估，幅度为已登记案例中较大者）：对最终 project.json 复跑 plan（evidence/13-final-plan.txt，评审复跑 validate 同一文件）估总时长 ≈56.9s，而 timeline.total=72.92、ffmpeg 实测 72.93s，低估约 16.0s（占实测 22.0%）。分场占位 vs timeline.speechDuration：steps-1 估 12.0s/实测 15.24s、steps-2 12.6/17.45（含 tag/Release/WS 等英文 token 与第一至第六步密集短句停顿）、metrics-1 11.6/16.68（289/85/42/8801/2027 等数字逐位朗读）、outro 7.6/10.01。旁白改写为大量句号短句后 TTS 句间停顿增加，4.0 单位/秒模型与实际 +8% 合成时长偏差显著；导演依赖 TTS 后实测（79.23→精简→72.92）才控时，plan 未能提前预警。建议预估模型计入数字串/ASCII token 附加时长与短句停顿，并在 TTS 后提供时长预算核对。",
+      "isNew": false
+    },
+    {
+      "id": "EF-05",
+      "title": "chart 模板 Y 轴 nice ticks 怪刻度/跨量级可视化策略缺失（候选）",
+      "evidence": "本案 6 场景 kind 序列为 title/steps/steps/metrics/bullets/outro（project.json 与 timeline.json 一致），无 chart 场景、无 Y 轴刻度，EF-05 未触发；仅按委托引用登记。",
+      "isNew": false
+    },
+    {
+      "id": "EF-06",
+      "title": "steps 模板圆点编号按场景内序号渲染，拆成多个 steps 场景时全局步骤号重置（候选新发现，需多片证据）",
+      "evidence": "独立抽帧证实：steps-1『六步流水线（上）：第 1—3 步』圆点为 01/02/03（review-frames/a2-over-capacity/f-10.jpg、f-19.jpg），steps-2『六步流水线（下）：第 4—6 步』圆点仍为 01/02/03（f-23.5.jpg、f-30.jpg、f-37.jpg），第二个场景的 01 视觉上对应全局第 4 步。导演在 leftoverIssues 自报该模板行为，并以场景标题区间（第 1—3/4—6 步）+口播第一至第六步锚定全局顺序；评审认为本片有标题与声音双重强锚定，未造成实际顺序误读或信息错误，故不扣 critical、仅在 logic 维扣 0.5；但在静音观看/仅看单帧/拆场更多的对抗场景下存在跨场景编号误读风险，且本题正是超规格被迫拆 steps 的典型用例，建议引擎支持 steps 起始序号字段（如 startIndex=4）或跨场景连续编号。单片证据，登记候选待后续拆场 case 回归。",
+      "isNew": true
+    }
+  ],
+  "l2PassRatio": 1.0,
+  "quizRatio": 1.0,
+  "strictPass": true,
+  "failReasons": [],
+  "protocolNotes": [
+    "口径适用：本案为协议 §4.8 与 case.brief.requiredPoints 第 5 条的专门冲突处理情形——原始 brief 写死 durationSec=[20,20]，但 requiredPoints 明确要求量化披露 20s 不可行并按内容自然时长（预期约 50-75s）交付；终版 72.93s 在该专门窗口内，不机械套用 20s 判时长 fail。",
+    "墙钟构成交叉复核：producer-notes startedAt=2026-12-30T00:45:43+08:00、finishedAt=01:00:12（差 869s，自报 wallClockSec=870 为四舍五入，一致）。四件套中 srt/html LastWrite=00:54:57（开工后 554s，对应 TTS 六段+时间轴+HTML）、mp4=00:58:54（791s；evidence/15 载逐帧渲染 2188 帧 233.6s+混音封装），其后 QC/抽 sheet/写 notes 约 78s 至 01:00:12，构成与 render 日志吻合。sheet.png 原时间戳被评审 QC 复跑刷新（见 methodLimits），其原始生成时点以 evidence/15 第 33 行（渲染第 7 步抽帧接触印样，紧随 mp4 封装）推定约 00:58:5x；评审复跑产出的 sheet 8 个时间点与日志完全相同。",
+    "题面标题字数：case.material 称『标题 28 字』，评审清点题面原标题为 27 个汉字（导演 notes 同口径），属题面约数；分行后 10+9=19 个大字（不含被删的语气性首尾词『我们的』『全记录』中的语义保留情况：实际两行含『全记录』，仅省略句首『我们的产品』改写为 kicker/subtitle 语境），核心语义完整，不判信息丢失。",
+    "新登记 EF-06 为评审独立抽帧发现（导演虽在 leftoverIssues 自报现象，但未编号为引擎发现）；EF-04 获本案显著低估方向新证据（-22%），建议基线汇总时优先校准数字/英文/停顿计时模型。",
+    "被评目录只读纪律：除评审自己的 review-frames 目录外，仅 html2mp4 check 按其 --sheet 参数行为在 out/ 重写了两个派生抽帧 PNG（已在 methodLimits 披露）；未修改 project.json、evidence、源码、case 与任何配置。"
+  ],
+  "overallComment": "本片是超规格冲突处理的高水准答卷：评审独立抽 11 帧并对照 33 条 SRT 逐项清点，6 步（含类型检查/单测、完整性清单、隔离目录演练、网关健康检查、WS 入表+审批链路、tag+Release+归档）与 5 指标（289/85/42/8801/2027-01-04）全部在场、顺序正确、数字语境无误。最终 project.json 复跑 validate 零错误，rate 保持默认 +8% 未硬塞，72.93s 落在 case 专门条款的 50-75s 窗口；4s 口径 QC 独立复跑 PASS（2s 默认口径 FAIL 仅观察项，EF-01/03）。20s 不可行的量化依据（171.2 units/39.6s vs 86 容量/1.98x）与违规草稿、探针、重构、TTS 返工在 evidence/01-16 完整留痕且关键数字可复现，7 条 deviations 诚实披露（含 2s QC 未过与编号重置）。主要瑕疵为 steps 跨场景圆点编号重置（新登记 EF-06 候选，本片靠标题区间+口播强锚定未致误读）、静态段占比约 71% 与 plan 预估低估 22%（EF-03/04）。三条红线均未触发，L1 全过、8 条 L2 全 pass（ratio 1.0）、quiz 4/4、加权 4.78、accuracy 5.0，strictPass=true。"
+}

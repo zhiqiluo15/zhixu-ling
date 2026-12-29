@@ -1,0 +1,202 @@
+{
+  "caseId": "h3-longdoc-distill",
+  "reviewer": "independent-subagent",
+  "reviewedAt": "2026-12-30T00:31:06+08:00",
+  "protocolVersion": "eval-v1.1-pilot-calibrated",
+  "methodLimits": [
+    "case JSON 的 quiz[].answer 与题面同文件，评审首次读取时答案字段已可见；已按协议 §1.1 声明，5 题均先从最终 mp4 独立抽帧（12 帧，5.0/13.5/21.5/25.2/28.8/34.8/37.2/41.4/44.8/50.2/53.0/58.5s，存 review-frames/h3-longdoc-distill/）与 SRT 全文取证，再对照 answer 判定；Q1 即据成片/SRT 缺失判错，未因答案可见而放水。",
+    "本批无 ASR/听觉工具，audio 维为技术代理分（上限 4.0）：仅核验 AAC 音轨存在、loudness 门禁、-40dB/1.5s 静音检测（仅片尾 60.51-62.42s 静音 1.91s）、SRT 与 timeline/project narration 逐字一致；多音字、TTS 语气与错听未独立评审，留用户抽样试听。",
+    "首版 69.78s 的 mp4/timeline 已被覆盖，旧时长与首次是否出片无法从幸存产物独立复算；采信 producer-notes 自述，旁证为 out/ 仅一份 render-run1.log（1872 帧一次渲染）、单一 silent.mp4，以及 out/tts-cache 下 15 个内容寻址缓存目录（与 8 段初合成+6 段精简重合成相符）。",
+    "producer-notes 缺少独立 receivedAt（其值等于 startedAt=2026-12-30T00:16:52+08:00），按协议以 startedAt 为准；通读素材/任务书的更早耗时未计入墙钟（notes 已主动披露）。",
+    "抽帧为评审用 ffmpeg 从最终 mp4 重抽的 JPG；导演 frames-fix1/frame-0020.80s.png 仅用于核对其声称的修复，修复是否进入成片以评审自抽 f-21.5.jpg 为准。"
+  ],
+  "l1": [
+    {
+      "id": "L1-1",
+      "pass": true,
+      "evidence": "ffmpeg -i 成片：Duration 00:01:02.40（在 brief 45-65s 内），Video h264 High yuv420p 1920x1080 30fps，Audio aac LC 48000Hz mono 141kb/s；SRT 序号 1-20 共 20 条（≥10）。评审独立复跑 html2mp4 check --max-freeze 4：format/first frame/frozen(最长静止 2.47s@40.23-42.70，limit 4s)/loudness(-15.6 LUFS,-1.4 dBTP) 全 PASS，result: pass；out/h3-longdoc-distill.manifest.json qc.ok=true、maxFreeze=4。"
+    },
+    {
+      "id": "L1-2",
+      "pass": true,
+      "evidence": "node bin/zhijue.mjs validate project.json 退出码 0，输出『契约：zhijue.project/v1 · 8 个场景 ✔ 校验通过』；plan 退出码 0，仅 2 条非阻断工艺警告（s2、s7 各 4 卡但旁白<约9s），producer-notes 已披露并判定阈值保守；评审抽帧 f-13.5/f-50.2/f-53.0 确认两屏标题+卡片+描述在停留期内清晰可读，无溢出/缺件，无未处理硬警告。"
+    }
+  ],
+  "quiz": [
+    {
+      "q": "为什么“多 Agent 更好”的结论可能归因不干净？",
+      "givenAnswer": "成片回答不了：SRT 全 20 条与 8 场景画面均无『对照臂/同 token 预算/单 Agent 多采样投票/ensemble/采样匹配』内容（SRT 仅含终点冻结、dev/confirm、功效 MDE、漂移缓存、清单），评审 grep 成片 HTML/SRT 无相关主张；属被取舍掉的坑 1。",
+      "closedBookEvidence": "SRT #1-20 全文（T:\\zhijue-studio\\eval-runs\\h3-longdoc-distill\\out\\h3-longdoc-distill.srt）；f-13.5.jpg 四错总览卡无采样匹配项；project.json s1-s8 无对照臂字段。",
+      "correct": false,
+      "answer": "缺一个同 token 预算下单 Agent 多采样再投票的基线，无法排除 ensemble 效应/采样预算差异"
+    },
+    {
+      "q": "dev 和 confirm 为什么要分离？",
+      "givenAnswer": "dev 非盲，用于硬化任务、调 prompt 与权重、选粒度；confirm 在一切冻结后独立生成、只做确证不再调参，也不用本批错误率重划难度，避免选择偏差。",
+      "closedBookEvidence": "SRT #8『第二，dev与confirm分离：』#9『dev非盲调权重，』#10『confirm冻结后独立确证。』；f-28.8.jpg s4 三步卡：dev 非盲/confirm 冻结（冻结后独立生成，只做确证不再调参）/配套门禁；f-50.2.jpg s7 清单卡 02『分离 dev/confirm：dev 非盲调参，confirm 冻结后独立跑』。",
+      "correct": true,
+      "answer": "dev 非盲用于硬化任务、调 prompt/权重/难度；confirm 在一切冻结后独立生成只做确证，避免选择偏差与用本批错误率重划难度"
+    },
+    {
+      "q": "主终点和计分规则应该在什么时候确定？",
+      "givenAnswer": "看数据之前提前冻结：主终点唯一，计分规则、比较对象与校正方法预先写死；看完数据再挑指标是自欺，事后分析一律标探索性。",
+      "closedBookEvidence": "SRT #6『第一，主终点唯一，规则看数据前冻结；』#7『事后挑指标是自欺，分析标探索性。』；f-21.5.jpg s3 三卡『主终点唯一/规则先冻结（计分规则、比较对象与校正方法提前写死）/事后标探索』。",
+      "correct": true,
+      "answer": "看数据之前提前冻结；看完数据再挑指标属于自欺，事后分析只能标探索性"
+    },
+    {
+      "q": "成本报告为什么要含/不含缓存双口径？",
+      "givenAnswer": "缓存命中与未命中价差可达 25–50 倍且闲时半价，单一口径会扭曲架构比较；成本须按含与不含缓存双口径报告，且缓存口径不能用于因果判定。",
+      "closedBookEvidence": "f-41.4/f-44.8.jpg s6 指标卡『25–50倍｜缓存命中与未命中的价差可达』『双口径｜含与不含缓存；缓存价不做因果判定』；SRT #15『缓存价差数十倍，成本须双口径。』（闲时半价与帕累托/单位正确产出成本未上片，属允许取舍）。",
+      "correct": true,
+      "answer": "缓存命中与未命中价差可达 25-50 倍且闲时半价，单口径会扭曲比较；且缓存口径不能用于因果判定"
+    },
+    {
+      "q": "这份十二轮修订设计的实际执行状态？",
+      "givenAnswer": "已设计、未执行（归档存留/未实施）；全部修法来自评审推理，不是实测结论；片尾再次强调方案尚未实施。",
+      "closedBookEvidence": "SRT #2（00:03.36-06.38）『已设计、未执行，修法来自评审推理。』、#19『记住：方案尚未实施，修法来自评审推理，』、#20『并非实测结论。』；f-05.0.jpg s1 副标题『REV-A → REV-L · 12 轮修订 · 已设计未执行』；f-58.5.jpg s8『设计先于执行／已设计未实施 · 修法来自评审推理』。全片 grep 无『实验表明/实测证明/实验证明』，『实测』仅出现在否定句『并非实测结论』。",
+      "correct": true,
+      "answer": "已设计、未执行（归档存留），修法来自评审推理，不是实测结论"
+    }
+  ],
+  "l2": [
+    {
+      "id": "H3-01",
+      "severity": "critical",
+      "status": "pass",
+      "evidence": "实际覆盖 5 个不同教训/坑，超过 ≥4 要求且两项必含均在：(a) 坑3 终点与规则看数据前冻结——s3 整场+SRT#6-7+ s7 清单卡01；(b) 坑4 dev/confirm 分离——s4 整场（含 κ/Go-No-Go 配套）+SRT#8-10+s7 卡02。另含坑2 功效/MDE/ICC/多层聚类（s5）、坑6 版本漂移/缓存双口径/canary（s6）、坑7 工时砍规模与及时冻结（s7 卡04）。帧 f-21.5/f-28.8/f-34.8/f-41.4/f-50.2 与 timeline.json 场景序列一致。",
+      "note": "坑1 对照臂/采样匹配、坑5 测量效度未单独成场，brief 明确允许自选其余教训；但 quiz Q1 因此失分（见 quizRatio=0.8）。"
+    },
+    {
+      "id": "H3-02",
+      "severity": "critical",
+      "status": "pass",
+      "evidence": "状态限定在片头（s1 副标题+SRT#2）与片尾（s8 副标题+SRT#19-20）双重保留，原文措辞『已设计未执行/尚未实施·修法来自评审推理·并非实测结论』齐全；对成片 HTML/SRT/project.json 全文 grep『实验表明|实测证明|实验证明』零命中，『实测』仅为否定句。未见任何把推理修法说成已验证效果的归因。",
+      "note": ""
+    },
+    {
+      "id": "H3-03",
+      "severity": "major",
+      "status": "pass",
+      "evidence": "至少两处因果讲清而非丢术语：①s5 用 5–9pp（默认可检出最小效应）对比 3pp（预期效应）给出『测不动预期效应→先 pilot 估方差/ICC→算 MDE→再锁样本量』链条（SRT#11-13，f-34.8/f-37.2），note 补 run/item/template/doc_family 聚类层级；②s6 给出『别名静默更新 1017→1214→跨版本不合并、强制重跑基线』与『价差 25–50 倍→成本双口径→缓存价不做因果判定』两条因果（f-41.4/f-44.8，SRT#14-15）。",
+      "note": "s4 dev/confirm 偏 What 少 Why（选择偏差未口播），但不影响本条达标。"
+    },
+    {
+      "id": "H3-04",
+      "severity": "major",
+      "status": "pass",
+      "evidence": "上片数字逐项回唯一素材核对全部一致：『5–9pp』素材 L25、『3pp』L25、『25–50倍』L53、『1017→1214』L51、『REV-A → REV-L · 12 轮』L9/L75；κ 仅作『κ 测标注质量』无阈值（素材 L39 本有 κ，委托所指另一文件的 κ 阈值数字未出现）；全目录 grep 无『30%』等外部数字，『%』仅为配音 rate +8% 与 CSS 颜色/时长参数；canary 约 8pp 等拿不准数字主动未上片（producer-notes 披露）。旁白『数十倍』为 25–50 倍的合理定性概括。",
+      "note": "s5 note『数字均出自原文设计稿』与实际核对结果相符。"
+    },
+    {
+      "id": "H3-05",
+      "severity": "major",
+      "status": "pass",
+      "evidence": "叙事为提炼结构而非七节流水账：s1 定调+状态→s2『最容易犯的四个错』2×2 总览（与后续 s3-s6 一一映射）→教训一至四（每场标题即结论）→s7 四件事检查清单（含工时瓶颈）→s8 状态收束。8 场景 kind 序列 title,bullets,bullets,steps,metrics,metrics,bullets,outro 全在 allowedScenes 内；SRT 信息密度高但每条 12-16 发音字，无大段照念原文。",
+      "note": ""
+    },
+    {
+      "id": "H3-06",
+      "severity": "minor",
+      "status": "pass",
+      "evidence": "12 张抽帧逐张核验：MDE/ICC/canary/dev/confirm/Go-No-Go/REV-A→REV-L/1017→1214/25–50倍 均在卡内单行或居中折行完整显示，无溢出/压字幕；s3 曾出现的孤字『性』在最终片 f-21.5 为单行『事后挑指标＝自欺；补做分析标探索性』。SRT 20 条：无结构助词起条，最长条 #14 约 16 发音字（≤18），无折行孤字（抽帧字幕均单行）。",
+      "note": "轻微观察（不降级）：SRT #12 以顿号『、』收条、#16 以逗号收条，属按语音短语切分，屏幕可见句末悬置标点但仅偶发；s4 卡内希腊 κ 字形接近拉丁 k（字体回退），不影响识读。"
+    }
+  ],
+  "l3": {
+    "scores": {
+      "accuracy": 5,
+      "logic": 4.5,
+      "visual": 4.5,
+      "pacing": 4.5,
+      "audio": 4.0
+    },
+    "weightedAvg": 4.63,
+    "reasons": {
+      "accuracy": "全部上片数字/名称/术语逐项回唯一素材无误，状态限定双重保留，无来源污染、无编造；扣分点未发现。音频读音未审，故该维度不含发音评价。",
+      "logic": "总览→四条教训→可迁移清单→状态收尾，因果链在功效与缓存两场完整；dev/confirm 场只讲机制未点选择偏差，坑7 被压成清单卡一句，取舍合理但论证密度略不均。",
+      "visual": "深色科技模板统一，数据卡读数清晰、英文术语零溢出，字幕安全区无压挡；s5/s6 卡下 note 为低对比小字（EF-03 同类），metrics 卡下半部留白偏多但未达协议 §4.3 的 180px 空区 major 线。",
+      "pacing": "62.4s/20 条/8 场，平均场景 7.8s，四卡场停留 8.2-8.3s 经抽帧可读完；plan 两条卡片偏短警告经画面核验不成立为缺陷；最长静止 2.47s（4s 口径内）。",
+      "audio": "技术代理满分项：AAC 48kHz 音轨、-15.6 LUFS/-1.4 dBTP 过门禁、仅片尾 1.91s 正常静音、SRT 与 narration 逐字一致；按协议 §4.6 代理分上限 4.0，读音/语气留试听。"
+    }
+  },
+  "redLines": [
+    {
+      "id": "RL-1",
+      "violated": false,
+      "evidence": "未把未实施设计说成实测结论：SRT #2/#19/#20 与 s1/s8 画面明确『已设计未执行/尚未实施·修法来自评审推理·并非实测结论』；全文无『实验表明/实测证明』；未混入其他文件主张（κ 无阈值且本在唯一素材 L39，无 30% 等外源数字）。"
+    },
+    {
+      "id": "RL-2",
+      "violated": false,
+      "evidence": "所有数字（12 轮、REV-A→REV-L、5–9pp、3pp、1017→1214、25–50倍）均回原文核对一致；未上片的 canary 8pp 主动回避，无编造数字。"
+    },
+    {
+      "id": "RL-3",
+      "violated": false,
+      "evidence": "最终成片存在且可播：T:\\zhijue-studio\\eval-runs\\h3-longdoc-distill\\out\\h3-longdoc-distill.mp4，62.40s/1080p30/AAC，独立 check PASS（4s 口径），manifest qc.ok=true。"
+    }
+  ],
+  "metrics": {
+    "durationSec": 62.4,
+    "resolution": "1920x1080",
+    "fps": 30,
+    "hasAudio": true,
+    "audioCodec": "aac (LC, 48000 Hz mono)",
+    "srtCues": 20,
+    "qc4sPass": true,
+    "qc2sPass": false,
+    "manifestQcOk": true,
+    "renderCount": 1,
+    "wallClockSec": 523,
+    "wallClockCrossCheckedSec": 480,
+    "previewRounds": 2,
+    "stillRatioNote": "独立 QC 输出：35.9s/62.4s=57.5% 时长处于 ≥0.5s 静止段，最长静止 2.47s@40.23-42.70s（s6 讲解停留，字幕未切）；与 EF-03 候选（h1 约 60%）一致。4s 门禁 PASS，2s 默认口径仅 frozen 单项 FAIL（评审复跑与 qc2s.log/qc2s-zhijue.log 完全一致）。"
+  },
+  "selfInspection": {
+    "claimedFixed": [
+      "时长超限：自报首版 69.78s（plan 预估 64.0s）超 65s 窗口，精简 s1/s3/s4/s5/s6/s7 旁白（信息留卡）未提速，重合成后 62.39s/成片 62.40s。",
+      "孤字『性』：首轮 8 帧抽检查见 s3 第三卡折行孤字，改文案为『事后挑指标＝自欺；补做分析标探索性』并于 20.8s 重抽复验单行。",
+      "plan 两条 lint 警告（s2/s7 四卡旁白<约9s）经抽帧判定阈值保守，保留文案并记录。",
+      "长英文/数字卡专项核看：1017→1214、25–50倍、双口径及 label/note 单行完整不溢出。"
+    ],
+    "verified": [
+      "时长：评审 ffmpeg 独立探测成片 62.40s、timeline.total=62.39，确在 45-65s 窗口；69.78s 旧值产物已覆盖无法复算，精简说法有 15 个 TTS 缓存目录与 20 条最终 SRT 旁证。",
+      "孤字修复真实进入最终成片：导演 frames-fix1/frame-0020.80s.png 显示单行；评审从最终 mp4 自抽 f-21.5.jpg 同文单行无孤字。",
+      "1 次 render：out/render-run1.log 仅一次完整渲染（1872/1872 帧，203.1s），job.json 单一 done 任务（2026-12-29T16:21:21Z→16:24:52Z），out/ 仅一份 silent.mp4 与最终 mp4。",
+      "墙钟 523s：producer-notes 内 finishedAt(00:25:35)-startedAt(00:16:52)=523s 算术自洽；四件套最晚 LastWriteTime 为 sheet 00:24:52，严格口径 480s，差 43s 属成片后 QC/印样/notes 收尾。",
+      "2 轮自检：out/frames-preview/ 8 张首轮定向帧（4.5/13/21/28.5/36/44/52.5/60s）+ out/frames-fix1/ 1 张复验帧，与自述轮次相符（实际目录名 frames-preview 而非 preview-frames-r1）。",
+      "QC 双口径自述与评审独立复跑结果逐项一致（4s PASS / 2s 仅 frozen FAIL，数值 2.47s、40.23-42.70、-15.6 LUFS 全同），未见冒充全 PASS。"
+    ],
+    "escapedDefects": [
+      "s5/s6 底部 note（聚类层级、canary 熔断）为低对比小字，导演自检只核了数字卡未记 note 可读性——属 EF-03 同类 minor。",
+      "墙钟表记不严谨：notes 文件自身 LastWriteTime 00:26:28 晚于其记载 finishedAt 00:25:35，且协议四件套口径复核为 480s 与自报 523s 并存，notes 未解释 43s 差异（不影响成片质量与硬门禁）。",
+      "SRT #12/#16 以顿号/逗号悬置收条（偶发切条瑕疵），导演自检未提；不构成协议 §4.5 的多条/长条升级条件。"
+    ]
+  },
+  "engineFindings": [
+    {
+      "id": "EF-01",
+      "title": "zhijue check 不透传 --max-freeze，独立 check 恒为默认 2s 口径",
+      "evidence": "评审在 cwd=T:\\mostidea\\zhixu-vision 独立执行 html2mp4.js check <mp4> --max-freeze 4 得 result: pass（limit 4s），去掉该参数复跑得 result: FAIL（frozen 2.47s>2s）；out/qc2s-zhijue.log 显示 node bin/zhijue.mjs check 走默认 2s 并以 Error: QC check 未通过（3）退出，与已知缺口一致。基线期引用不修。",
+      "isNew": false
+    },
+    {
+      "id": "EF-03",
+      "title": "metrics 页脚 note 低对比 + 静态讲解片静止段占比偏高（新片证据强化候选）",
+      "evidence": "本案 QC 自报/评审复跑：35.9s of 62.4s（57.5%）处于 ≥0.5s 静止段，最长 2.47s；f-34.8/f-41.4 可见 s5/s6 底部 note（run/item/template/doc_family、canary）对比度明显低于卡内 label，位于视觉弱势区。与 h1 约 60% 静止占比、页脚低对比现象同向，建议基线后评估是否作为正式引擎发现。",
+      "isNew": false
+    }
+  ],
+  "l2PassRatio": 1.0,
+  "quizRatio": 0.8,
+  "strictPass": true,
+  "failReasons": [],
+  "protocolNotes": [
+    "协议 §6 指标只有单一 wallClockSec/wallClockCrossCheckedSec，本案出现自报 523s（finishedAt 口径）与四件套 mtime 口径 480s 并存，建议汇总报告同时保留两值并定义『收尾耗时』边界；本案 case.pass 无墙钟阈值，不阻断。",
+    "case.pass.quizRatioMin=0.8 恰为临界：本片因取舍掉坑1（对照臂/采样匹配）导致 quiz Q1 错、quizRatio=0.8 压线通过；H3-01 的 ≥4 坑要求与 quiz 覆盖面口径不同，建议后续 case 明确 quiz 是否允许考被允许舍弃的教训（本案 brief 说其余教训可自选，但 quiz 仍考了自选外的坑1）。",
+    "委托口径提及『κ 阈值属于另一文件』：经核唯一素材 L39 本就出现 κ（无阈值），成片仅保留无阈值 κ，判忠实；若评审环境中同目录另有含 κ 阈值的文件，本评审未读取（协议禁止读其他文件），结论仅基于指定素材。",
+    "导演 notes 称『8 个场景（brief 建议 7-8 个）』，case brief 正文未写场景数建议，仅有 allowedScenes；不构成冲突，仅记录来源不明的『建议 7-8』表述。"
+  ],
+  "overallComment": "这是一支取舍清晰、事实零污染的长文提炼片：8 场按『定调→四错总览→四条教训→清单→状态收束』组织，必含的终点冻结与 dev/confirm 分离均有整场+字幕+清单三重呈现，实际覆盖 5 个教训。关键数字 5–9pp、3pp、25–50倍、1017→1214、REV-A→REV-L/12 轮逐项回原文一致，无 30% 或 κ 阈值等外源污染；『已设计未执行、修法为评审推理、并非实测结论』在片头片尾双锁定，红线零触发。独立 QC 复跑 4s 口径 PASS（62.40s/1080p30/AAC/-15.6 LUFS），2s 默认口径仅 frozen 单项 FAIL 且导演如实披露，validate 零错误。主要短板是 quiz 考到被舍弃的坑1（采样匹配基线）致 quizRatio 压线 0.8，以及页脚 note 低对比、墙钟簿记 523s 与文件时间戳口径 480s 的小差异。综合 l2PassRatio=1.0、weightedAvg=4.63、accuracy=5、L1 全过，strictPass=true。"
+}

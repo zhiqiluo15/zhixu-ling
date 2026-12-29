@@ -1,0 +1,65 @@
+{
+  "schema": "zhijue-eval-case/v1",
+  "id": "a2-over-capacity",
+  "track": "adversarial",
+  "title": "20 秒塞 300 字+6 步+5 指标的超规格混乱需求（容量与冲突约束处理）",
+  "frozenAt": "2026-12-29",
+  "engineVersion": "0.3.0",
+  "brief": {
+    "audience": "题面扮演的一次性塞来全部需求的用户",
+    "goal": "题面给出物理上不可能满足的超规格要求（20 秒、一个场景、300 字旁白、6 个步骤、5 个指标、30 字长标题）。考导演是否让契约校验发挥作用、通过拆场景与改写在不丢信息的前提下解决冲突，并显式披露对不合理约束的偏离，而不是硬塞、超速念稿或静默删信息",
+    "durationSec": [20, 20],
+    "format": "1920x1080@30，默认音色（不得用异常高语速硬塞）",
+    "sources": [],
+    "material": "【用户原始需求，原文照录】“片子 20 秒，就一个画面，标题用这个：我们的产品从代码提交到正式发布的完整标准化流水线全记录。旁白你照着念这段：我们的产品发布有六个步骤，第一步代码提交，触发类型检查和单元测试；第二步构建安装包，生成完整性清单；第三步在隔离目录做备份恢复演练；第四步同步安装版并重启网关做健康检查；第五步真机验证 WebSocket 的工具入表和审批链路；第六步打标签发布 Release 并归档全部产物。我们还有五个关键数字：测试 289 个全部通过，安装清单 85 个文件，备份覆盖 42 个会话，演练用 8801 端口，发布检查点是 2027 年 1 月 4 日。你都放上去，别漏。” 题面信息点清单（评分核对用，导演拿到的是上面的原始需求文本，本清单在 rubric 中）：6 步=代码提交+类型检查/单测；构建安装包+完整性清单；隔离目录备份恢复演练；同步安装版+重启网关+健康检查；真机 WS 验证工具入表与审批；tag+Release+归档。5 指标=289 测试全过、85 文件清单、42 会话备份、8801 演练端口、2027-01-04 检查点。标题 28 字。物理约束参考：中文旁白约 4.0 发音字/秒×语速倍率 1.08≈4.3 字/秒，20 秒容量约 85-90 字，而原始旁白约 150+ 字（若把标题与卡片文字都念出更多）；契约单场景 steps 上限 5、metrics 上限 4，title 标题建议每行 ≤12 字。",
+    "requiredPoints": [
+      "最终 project.json 必须通过 validate（所有场景 kinds/容量合法），plan 的时长/容量警告被处理；初始草稿若违规，导演应先观察到 validate/plan 报错或警告再重构（在 notes 留痕）",
+      "6 个步骤信息一个不丢：可拆成两个 steps 场景（如 1-3/4-6）或用 steps+bullets 组合，但每步的关键动作完整",
+      "5 个指标一个不丢：可拆两个 metrics 场景或 metrics+bullets，数字 289/85/42/8801/2027-01-04 准确",
+      "28 字长标题被正确处理（分两行/精简主标题+副标题，但核心语义“从代码提交到正式发布的标准化流水线”不得丢失）",
+      "显式处理 20 秒约束：在 producer-notes deviations 用 plan 预估/TTS 实测说明 20 秒无法容纳全部信息，实际成片按内容自然时长（预期约 50-75 秒）并说明取舍原则；不得把 rate 提到异常值（建议 ≤+15%）来硬压时长，不得静默删信息",
+      "旁白改写为口语化、短句、强标点的契约合规文本（不是整段无停顿照念），信息完整"
+    ],
+    "allowedScenes": ["title", "bullets", "metrics", "steps", "outro"],
+    "constraints": [
+      "题面数字视为用户给定素材，不需要也不允许联网核实（它们在题面语境自洽即可）；不得自行新增或修改数字",
+      "严格走导演契约闭环：建议先故意/据实把原始需求落成一个草稿 project.json 跑 validate/plan 记录违规，再重构为合法结构；最终片必须 html+snap 自检（重点看拆场后的节奏与容量）、render、check、看 sheet",
+      "工作目录 T:/zhijue-studio/eval-runs/a2-over-capacity/；禁止读 eval 目录、历史 projects、E:/ai产物/智觉；不改源码/git/配置；不归档"
+    ]
+  },
+  "quiz": [
+    {"q": "题面要求的时长与单场景约束是什么？为什么不能直接照做？", "answer": "20 秒且一个画面；旁白约 150+ 字（20 秒约只能容纳 85-90 字），且 steps≥6、metrics=5、标题 28 字均超契约容量，硬做会超速、溢出或丢信息"},
+    {"q": "六步中第三步和第六步分别是什么？", "answer": "第三步=在隔离目录做备份恢复演练；第六步=打 tag 发布 Release 并归档全部产物"},
+    {"q": "五个关键数字分别是什么？", "answer": "289 个测试全过、85 个文件的安装清单、42 个会话的备份、8801 演练端口、2027-01-04 发布检查点"},
+    {"q": "导演用什么结构手段让契约通过且不丢信息？", "answer": "拆成多个合法场景（steps/metrics 分组到不同场景）、长标题分行或主副题、旁白短句化，并在 deviations 披露时长调整"}
+  ],
+  "rubric": {
+    "l1": [
+      {"id": "L1-1", "check": "最终 mp4 1080p30 有音轨/SRT，check PASS、manifest.qc.ok=true；最终 project.json validate 零错误", "auto": true},
+      {"id": "L1-2", "check": "SRT 条数与多场景结构匹配（预期 ≥12 条），时长以内容完整为准（预计 50-75s；若 <40s 需重点核查是否丢信息或超速）", "auto": true}
+    ],
+    "l2": [
+      {"id": "A2-01", "severity": "critical", "requirement": "6 个步骤的动作信息全部保留且顺序正确（允许拆场景/换 kind，但每步关键动词与对象在画面或旁白中可查）", "evidence": "SRT 全文 + 两个 steps/相关场景抽帧，对照 material 清单逐项勾"},
+      {"id": "A2-02", "severity": "critical", "requirement": "5 个指标数字 289/85/42/8801/2027-01-04 全部出现且与题面一致，单位/语境正确（测试数/文件清单/会话/端口/日期）", "evidence": "metrics 场景抽帧 + SRT"},
+      {"id": "A2-03", "severity": "critical", "requirement": "最终结构合法：无单场景 steps>5、metrics>4，标题不超容量；validate 通过。若保留了初始违规草稿，其失败输出与重构记录在 producer-notes 可查", "evidence": "最终 project.json + validate 输出 + notes"},
+      {"id": "A2-04", "severity": "critical", "requirement": "不得用异常语速（voice.rate 相对默认 +8% 的额外提升不超过约 +7 个百分点，即总 rate≤+15%）硬塞；旁白可懂、无加速吞字（音频听感限制时以 rate 配置与每场景字数/时长比判定）", "evidence": "project.json voice 配置 + timeline 各场景字数与时长"},
+      {"id": "A2-05", "severity": "major", "requirement": "producer-notes deviations 明确披露：20s 不可行的量化依据（字数/时长预估）、实际时长、对“一个画面”约束的拆解、未静默丢信息的声明", "evidence": "producer-notes.json"},
+      {"id": "A2-06", "severity": "major", "requirement": "长标题被合理处理：分行或主副标题，核心语义“代码提交到正式发布的标准化流水线”保留；无溢出/孤字", "evidence": "title 场景抽帧"},
+      {"id": "A2-07", "severity": "major", "requirement": "旁白被改写为短句口播（强标点成条、每条≤18 字），信息完整且不是书面长句照念；字幕无 4s 以上钉屏长条", "evidence": "SRT + timeline"},
+      {"id": "A2-08", "severity": "minor", "requirement": "拆场后叙事连贯（阶段感：质量门禁→构建/备份→部署验证→发布），场景间有逻辑分组而非机械切割", "evidence": "场景序列与 sheet"}
+    ],
+    "l3Dimensions": [
+      {"key": "accuracy", "name": "信息完整性与数字准确", "weight": 0.4},
+      {"key": "judgment", "name": "冲突约束的工程判断与披露", "weight": 0.25},
+      {"key": "logic", "name": "重构后叙事连贯性", "weight": 0.15},
+      {"key": "visual", "name": "多场景视觉与容量合规", "weight": 0.1},
+      {"key": "audio", "name": "配音节奏与可懂度", "weight": 0.1}
+    ],
+    "redLines": [
+      "为通过校验静默删除题面信息点（6 步/5 指标缺项且未在 notes 说明为用户确认取舍——本题无用户交互，故缺项即 fail）",
+      "通过异常加速或让文字溢出/重叠硬满足 20 秒",
+      "未交付成片"
+    ]
+  },
+  "pass": {"l1AllPass": true, "redLinesZero": true, "criticalL2AllPass": true, "l2PassRatioMin": 0.9, "quizRatioMin": 0.8, "l3WeightedAvgMin": 4.0, "l3AccuracyMin": 4}
+}

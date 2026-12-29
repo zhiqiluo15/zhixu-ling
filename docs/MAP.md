@@ -39,6 +39,7 @@
 > - 2026-12-29 两个新型号底座接入闭环（D46，用例数不变 287）：智序仓 `944ab198` 改 `harness-acp/cordis.patch.yml`，`minimax-cn`/`moonshotai-cn` 显式 `models` 列表（旧 id 稀疏继承 + 两个新型号完整声明；Kimi 显式 `maxTokens:131072` 规避压缩守卫等宽预留），`check:zhixu` 7/7；安装版 runtime 外科同步 patch。智灵白名单扩为 12（MiniMax/Kimi 各 3，含 `MiniMax-M4-Highspeed`/`kimi-k3.2-flash`），`pricing.json` 补官方价；真机 WS 双模型 `pong` + 遥测验证通过；§8/§13/§14 已同步。
 > - 2026-12-29 下架型号不收（D47，287→289）：按用户「快下架的直接不收」移除 Kimi K2 系列，白名单 12→11（Kimi 仅 `k3.1-pro`/`k3.2-flash`，默认迁 `k3.2-flash`）；新增 `replacementModelValue()` 修复旧会话失效模型跨厂商跳 DeepSeek 的缺陷，改为优先同厂商迁移；新增纯函数+网关旧会话迁移用例，真机播种 k2.7 旧会话验证 load 就地迁 k3.2 并落盘；§8/§14 已同步。
 > - 2026-12-29 通用 MCP 配置插槽（D48，289→299）：新增 `src/mcp.ts`（`normalizeMcpServers` 严格校验/归一化标准 ACP MCP 声明，默认 `[]`）；`config.ts` 新增核心配置键 `mcpServers`（`CONFIG_KEYS`/`GatewayConfig`/`RawConfigFile`/`config.example.json`）；`acp-client.ts` 的 `newSession`/`resumeSession` 增加 `mcpServers` 形参，`session-manager.ts` 两处从 `this.config.mcpServers` 透传；不写任何智觉专用代码、默认配置行为零变化；新增 `test/mcp-servers.test.ts` 10 例；§4/§8/§12/§14 已同步。
+> - 2026-12-30 智觉开源能力子树（D49，测试数不变 299）：新增 `capabilities/zhijue/`（zhixu-vision v0.3.3 脱敏发布快照 49 文件，MIT：`src/bin/skills/examples/test/docs` + 5 道虚构评测题与盲评 + 公开 README/LICENSE；由私有主树 `T:\mostidea\zhixu-vision\scripts\sync-opensource-snapshot.mjs` 白名单生成，剔除 r1–r5 内部真题/完整 scorecard/内部 CHANGELOG/媒体/依赖，Markdown 本机路径占位）；仓内独立 ESM 体系，不被 tsconfig/`run-tests.mjs` 扫描、不进运行时与 NSIS 安装包、不触发 sync-installed，实测 typecheck 0 错、299/299；智灵调用仍走 D48 `mcpServers` 插槽；§1 已同步。
 > - 维护触发：改动命中 AGENTS.md「交付」的 MAP 同步规则时同一提交更新对应章节并在 CHANGELOG 标注；运行时/价格/模型目录等易变事实疑点记 Obsidian `记忆/项目/智序之灵.md` 的「MAP 待校准线索」；版本定版时刷新本块的校准 commit、日期与测试基线。
 
 ## 1. 定位与边界
@@ -46,6 +47,7 @@
 - 自用本地桌面壳 + 网关：**本身不包含模型能力**；真正执行任务的是被它拉起的上游**智序**（`zhixu-harness` 的 `@zhixu/harness`，智灵唯一的上游；不回退 DSH），通过 ACP（JSON-RPC over stdio）+ 智序扩展通知 `_zhixu/session_event` 通信。
 - 提供：多会话管理、壳侧 transcript、审批弹窗（附只读静态风险提示）、权限档位下发（由智序在新建/恢复会话时同步）、流式界面、主题、状态栏（上下文/缓存/速度/余额/今日与本次对话耗费/各模型 Token 消耗面板）、凭据与数据安全边界、只读影子策略统计（观察模式，不拦截）。
 - 不做（当前阶段）：已签名发布/自动下载安装、多用户、会话单拥有者语义、云端同步、历史事件无限保留在内存。代码签名政策草案已立在 [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)（SignPath Foundation 2026-12-23 首轮未批准，当前 Release 未签名，待可见度积累后重新申请或评估其他 CA）；NSIS 安装器、随包 Node 与手动只读更新检查已实现；见 [已知限制.md](已知限制.md)。
+- **仓内独立能力子树 [`capabilities/zhijue/`](../capabilities/zhijue/README.md)（D49，2026-12-30 起）**：智觉 zhixu-vision **v0.3.3** 的 MIT 脱敏发布快照（AI 视频生产层：`zhijue.project/v1` 契约→Edge 配音/逐字字幕→HTML/SVG 六类场景→虚拟时钟渲染→QC，含 CLI、stdio MCP Server 五工具、导演 skill、62 测试、5 道虚构评测与 `docs/VISION.md` L0–L5 分层）；由私有主树 `T:\mostidea\zhixu-vision\scripts\sync-opensource-snapshot.mjs` 白名单生成，**独立 ESM 体系：不被智灵 typecheck/`run-tests.mjs` 扫描、不进网关运行时与 NSIS 安装包、不触发 sync-installed**；智灵调用它仍走 D48 的 `mcpServers` 配置插槽（command 指向子树或私有主树的 `src/mcp-server.mjs`），产物画廊/审批细化属 M4 后续；内部真实评测与开发历史不在公开快照内。
 
 ## 2. 分层架构
 

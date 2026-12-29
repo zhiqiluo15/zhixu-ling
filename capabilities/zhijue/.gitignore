@@ -1,0 +1,12 @@
+node_modules/
+out/
+.probe/
+frames/
+*.log
+*.tmp
+.env
+.env.*
+
+# 评测/试听生成的二进制证据帧与合成缓存（文本记录、评分 JSON 与脚本入库；媒体留本地或 E 盘归档）
+eval/results/review-frames/
+eval/tts-lab/out/

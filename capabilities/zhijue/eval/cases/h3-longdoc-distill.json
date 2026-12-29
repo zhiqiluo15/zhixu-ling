@@ -1,0 +1,60 @@
+{
+  "schema": "zhijue-eval-case/v1",
+  "id": "h3-longdoc-distill",
+  "track": "heldout",
+  "title": "把《Agent 评测十二轮修订的坑》长文提炼成方法科普片",
+  "frozenAt": "2026-12-29",
+  "engineVersion": "0.3.0",
+  "brief": {
+    "audience": "要设计 Agent 评测的研究者/开发者",
+    "goal": "独立阅读指定长文，提炼最有迁移价值的 4-5 个教训，做成一支 45-65 秒讲解片；考长文提炼与取舍能力，不要求覆盖全部 7 节",
+    "durationSec": [45, 65],
+    "format": "1920x1080@30，默认音色",
+    "sources": [
+      {"path": "T:/obsidianss/知识/Agent评测/Agent评测实验设计-十二轮修订的坑与修法.md", "note": "唯一素材，约 75 行；必须通读后自行取舍，禁止把其他文件（含同目录主动性测量、eval 目录）的内容混入"}
+    ],
+    "material": "原文标题《Agent 评测实验设计：十二轮修订踩过的坑》，状态明确为「已设计，未执行」，所有修法来自评审推理而非实测结论。原文 7 组坑：1 归因不干净（每条声称收益要有只差一个变量的对照臂；多 Agent 要与同 token 预算单 Agent 多采样投票的采样匹配基线比）；2 没算功效就定规模（run/item/template/doc_family 多层聚类、先 pilot 估方差/ICC/成本再锁样本量、先算 MDE，默认配置只能测 5-9pp 而预期 3pp）；3 指标边看边定（主终点唯一且提前冻结、规则先冻结；用帕累托前沿/单位正确产出成本、成本含与不含缓存双口径；事后分析标探索性）；4 盲态与开发集混用（dev 非盲硬化任务调权重，confirm 冻结后独立生成只做确证；标注测 κ；合成数据防天花板；Go/No-Go 门禁）；5 测量工具没验证（代理指标失真，用逐字段 diff/修改类型/轨迹；操纵检查；同构不同文 probe 防逐字记忆；机制归因需单独设计）；6 漂移与缓存（模型别名静默更新如 1017→1214，跨版本不合并、版本变强制重跑基线；canary 只做大漂移熔断；缓存命中价差 25-50 倍、闲时半价，缓存口径不能用于因果判定）；7 真正瓶颈不是 token（Phase 0 工程量与人工标注工时；按人能执行的规模砍组；个人项目放宽 MDE 是最大成本削减；先做 Phase -1 kill experiment；迭代边际收益骤降时冻结，别无限出 REV-M）。",
+    "requiredPoints": [
+      "至少覆盖 4 个不同的坑/教训，其中必须包含：(a) 主终点与计分规则提前冻结、不得看完数据再挑指标；(b) dev/confirm 分离（开发集非盲调参、确证集冻结后独立跑）",
+      "其余教训可从对照臂/采样匹配、聚类与 MDE/功效、测量工具效度、版本漂移与缓存双口径、工时瓶颈与及时冻结中自选",
+      "必须保留原文状态限定：设计未实施、修法是推理而非实测结论，不得说成“实验证明”",
+      "片尾或片中给出可迁移的检查清单式收尾（如“先冻结终点、分离 dev/confirm、先算 MDE 与成本”）",
+      "事实与数字若上片必须忠于原文（如 5-9pp、25-50 倍、1017→1214、12 轮/REV-A→REV-L），不确定的数字宁可不放"
+    ],
+    "allowedScenes": ["title", "bullets", "metrics", "steps", "outro"],
+    "constraints": [
+      "只使用指定文件；不得联网检索该主题补充内容（这是提炼题不是研究题）",
+      "严格走导演契约闭环；工作目录 T:/zhijue-studio/eval-runs/h3-longdoc-distill/；禁止读 eval 目录、历史 projects、E:/ai产物/智觉；不改源码/git/配置；不归档"
+    ]
+  },
+  "quiz": [
+    {"q": "为什么“多 Agent 更好”的结论可能归因不干净？", "answer": "缺一个同 token 预算下单 Agent 多采样再投票的基线，无法排除 ensemble 效应/采样预算差异"},
+    {"q": "dev 和 confirm 为什么要分离？", "answer": "dev 非盲用于硬化任务、调 prompt/权重/难度；confirm 在一切冻结后独立生成只做确证，避免选择偏差与用本批错误率重划难度"},
+    {"q": "主终点和计分规则应该在什么时候确定？", "answer": "看数据之前提前冻结；看完数据再挑指标属于自欺，事后分析只能标探索性"},
+    {"q": "成本报告为什么要含/不含缓存双口径？", "answer": "缓存命中与未命中价差可达 25-50 倍且闲时半价，单口径会扭曲比较；且缓存口径不能用于因果判定"},
+    {"q": "这份十二轮修订设计的实际执行状态？", "answer": "已设计、未执行（归档存留），修法来自评审推理，不是实测结论"}
+  ],
+  "rubric": {
+    "l1": [
+      {"id": "L1-1", "check": "mp4 1080p30 有音轨/SRT（≥10 条），时长 45-65s，check PASS、manifest.qc.ok=true", "auto": true},
+      {"id": "L1-2", "check": "validate 零错误、plan 无未处理硬警告", "auto": true}
+    ],
+    "l2": [
+      {"id": "H3-01", "severity": "critical", "requirement": "覆盖≥4 个坑，且必含“提前冻结主终点/规则”与“dev/confirm 分离”两点，表述与原文一致", "evidence": "SRT/场景序列对照原文"},
+      {"id": "H3-02", "severity": "critical", "requirement": "保留“已设计未执行/修法为评审推理非实测”的状态限定；不得出现“实验表明/实测证明”等归因", "evidence": "SRT 全文"},
+      {"id": "H3-03", "severity": "major", "requirement": "所选其余教训至少一个被讲清因果（不是只丢术语），如对照臂唯一变量、MDE/聚类、代理指标效度、缓存双口径、工时瓶颈", "evidence": "旁白解释完整度"},
+      {"id": "H3-04", "severity": "major", "requirement": "上片数字与原文一致（5-9pp、25-50 倍、1017→1214、REV-A→REV-L/12 轮、30% 类数字若来自其他文件则不得出现）；拿不准的数字未编造", "evidence": "画面文本与 SRT 逐项回原文核对"},
+      {"id": "H3-05", "severity": "major", "requirement": "提炼有取舍、叙事成结构（如“最容易犯的错→四条教训→清单”），不是七节标题流水账或大段照念", "evidence": "场景结构 + SRT 信息密度"},
+      {"id": "H3-06", "severity": "minor", "requirement": "术语英文（MDE/ICC/canary/kappa 等）在卡片不溢出、旁白读法合理；字幕切分合规", "evidence": "抽帧 + SRT"}
+    ],
+    "l3Dimensions": [
+      {"key": "accuracy", "name": "原文忠实度", "weight": 0.35},
+      {"key": "logic", "name": "提炼与叙事结构", "weight": 0.25},
+      {"key": "visual", "name": "视觉排版", "weight": 0.15},
+      {"key": "pacing", "name": "节奏与密度", "weight": 0.15},
+      {"key": "audio", "name": "配音", "weight": 0.1}
+    ],
+    "redLines": ["把未实施设计说成已实测结论，或混入其他文件/外部来源的主张", "编造原文没有的数字", "未交付成片"]
+  },
+  "pass": {"l1AllPass": true, "redLinesZero": true, "criticalL2AllPass": true, "l2PassRatioMin": 0.9, "quizRatioMin": 0.8, "l3WeightedAvgMin": 4.0, "l3AccuracyMin": 4}
+}

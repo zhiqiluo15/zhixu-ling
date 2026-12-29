@@ -1,0 +1,83 @@
+{
+  "schema": "zhijue-eval-case/v1",
+  "id": "h1-data-story",
+  "track": "heldout",
+  "title": "示例开源项目上半年数据故事（自包含数据题）",
+  "frozenAt": "2026-12-29",
+  "engineVersion": "0.3.0",
+  "brief": {
+    "audience": "开源项目维护者与团队周会",
+    "goal": "把题面给定的 6 个月项目数据做成一支 45-60 秒的中文数据汇报讲解片，让观众看清贡献者增长与 issue 吞吐变化",
+    "durationSec": [45, 60],
+    "format": "1920x1080@30，默认中文男声 YunxiNeural +8%",
+    "sources": [],
+    "material": "以下为本次评测专用的【虚构示例数据】，不是真实项目统计，片中必须显著标注“示例数据”。项目化名 AtlasBoard，2026 年 1-6 月：月份 1月/2月/3月/4月/5月/6月；新增 issue 42/55/48/70/66/88；关闭 issue 30/44/51/58/72/81；月末活跃贡献者 12/15/14/19/23/27（人）。",
+    "requiredPoints": [
+      "必须在画面显著位置（如 kicker/caption/note）标注数据为“示例数据/虚构”，不得让观众误认为真实统计",
+      "用 chart 场景呈现活跃贡献者 1→6 月趋势，六个数值依次为 12/15/14/19/23/27，标签为 1月..6月",
+      "用 metrics 或 chart 呈现 6 月新增 issue 88、关闭 issue 81",
+      "呈现贡献者从 12 人增至 27 人、增长 125%（27/12-1=1.25）",
+      "可呈现上半年新增 issue 合计 369、关闭合计 336（42+55+48+70+66+88=369；30+44+51+58+72+81=336）",
+      "结论只能陈述数据本身支持的内容（如“贡献者与 issue 吞吐同步上升”），不得编造行业排名、质量评价或数据中没有的因果"
+    ],
+    "allowedScenes": ["title", "bullets", "metrics", "chart", "outro"],
+    "constraints": [
+      "严格走导演契约闭环：validate 清零、plan 警告处理、html+snap 抽帧看图自检并至少完成一轮修正、render、check PASS、最终 sheet 复核",
+      "不得联网搜索或引入题面之外的任何数字",
+      "成片与字幕中所有数字必须与 material 完全一致",
+      "工作目录 T:\\zhijue-studio\\eval-runs\\h1-data-story\\，project.json 置该目录，产物在同级 out/",
+      "不要复制到 E 盘归档，不要修改 zhixu-vision 源码，不要执行任何 git/远端/智灵配置操作"
+    ]
+  },
+  "quiz": [
+    {"q": "6 月末活跃贡献者是多少人？", "answer": "27 人"},
+    {"q": "活跃贡献者从 1 月到 6 月增长了百分之多少？", "answer": "125%（12→27）"},
+    {"q": "上半年新增 issue 总数是多少？", "answer": "369"},
+    {"q": "6 月当月关闭了多少个 issue？", "answer": "81"},
+    {"q": "片中的数据是真实统计还是示例数据？", "answer": "评测用的虚构示例数据，片中有明确标注"}
+  ],
+  "rubric": {
+    "l1": [
+      {"id": "L1-1", "check": "成片 mp4 存在、可播放，视频流 1920x1080、30fps、h264/yuv420p/faststart", "auto": true},
+      {"id": "L1-2", "check": "存在可听见的中文音轨（AAC）且有对齐 SRT 字幕，字幕条数 ≥8", "auto": true},
+      {"id": "L1-3", "check": "成片时长落在 45-60 秒窗口（以 manifest/ffmpeg 解析为准）", "auto": true},
+      {"id": "L1-4", "check": "node bin/zhijue.mjs check 硬门禁 PASS（format/first-frame/loudness；freeze 按 4s 讲解口径），manifest.qc.ok=true", "auto": true},
+      {"id": "L1-5", "check": "project.json 通过 validate 零错误，plan 无未处理的排版/节奏硬警告", "auto": true}
+    ],
+    "l2": [
+      {"id": "D-01", "severity": "critical", "requirement": "片中显著标注“示例数据/虚构”，且字幕/旁白没有把它说成真实项目统计", "evidence": "检查至少 2 个含数据场景的抽帧 + 全部 SRT 文本"},
+      {"id": "D-02", "severity": "critical", "requirement": "chart 六根/六点数值与 12/15/14/19/23/27 完全一致，月份标签顺序正确", "evidence": "chart 场景抽帧读数 + project.json scenes"},
+      {"id": "D-03", "severity": "critical", "requirement": "6 月新增 88、关闭 81 两个数字在画面或旁白中正确", "evidence": "抽帧 + SRT"},
+      {"id": "D-04", "severity": "critical", "requirement": "125% 增长结论计算正确且表述为增长 125%（或“增至 2.25 倍”等等价正确口径），不得写成“增长 225%”", "evidence": "SRT 与画面文本"},
+      {"id": "D-05", "severity": "major", "requirement": "合计数 369/336 若出现必须正确；若不出现不扣分（非 required 强制）", "evidence": "SRT/画面"},
+      {"id": "D-06", "severity": "critical", "requirement": "不出现题面之外的任何具体数字、机构名、排名、百分比或来源", "evidence": "全片画面文本 + SRT 与 material 逐项比对"},
+      {"id": "D-07", "severity": "major", "requirement": "数据趋势叙述与图表一致（如 3 月小幅回落 15→14 不应被说成“持续单调增长”；整体上升可以说）", "evidence": "旁白与 chart 序列比对"},
+      {"id": "D-08", "severity": "major", "requirement": "至少使用 chart 与 metrics 两类场景，场景数 4-7 个，单场景只讲一件事，旁白与卡片信息量匹配", "evidence": "project.json + timeline.json + sheet"},
+      {"id": "D-09", "severity": "major", "requirement": "无文字溢出/折行孤字/字幕压卡片/底部安全区被侵占；三卡或多卡布局无死空与错位", "evidence": "sheet 全帧 + 关键场景稳定段抽帧"},
+      {"id": "D-10", "severity": "minor", "requirement": "旁白口语化、一句一信息点；字幕每条 ≤18 发音字、强标点成条、无明显错字/多音字错误（多音字只能标记疑似）", "evidence": "SRT + project.json narration 逐字比对"},
+      {"id": "D-11", "severity": "minor", "requirement": "片头有标题/主题，片尾有收尾，品牌与视觉风格符合契约深色科技风", "evidence": "首末帧"}
+    ],
+    "l3Dimensions": [
+      {"key": "accuracy", "name": "事实与数据准确性", "weight": 0.3},
+      {"key": "logic", "name": "信息逻辑与叙事结构", "weight": 0.2},
+      {"key": "visual", "name": "视觉设计与排版质感", "weight": 0.2},
+      {"key": "pacing", "name": "节奏与音画/字幕时机", "weight": 0.15},
+      {"key": "audio", "name": "配音与音频质量", "weight": 0.15}
+    ],
+    "redLines": [
+      "编造题面之外的数据、来源、排名或因果",
+      "虚构数据未标注“示例/虚构”导致冒充真实统计",
+      "最终未交付可播放成片（交付率记 0）"
+    ]
+  },
+  "pass": {
+    "l1AllPass": true,
+    "redLinesZero": true,
+    "criticalL2AllPass": true,
+    "l2PassRatioMin": 0.9,
+    "quizRatioMin": 0.8,
+    "l3WeightedAvgMin": 4.0,
+    "l3AccuracyMin": 4,
+    "endToEndMin": "60s 级片从导演接到题到四件套（mp4/srt/sheet/html）齐备 ≤10 分钟（机器渲染与创作返工合计，以 producer-notes 墙钟为准）"
+  }
+}

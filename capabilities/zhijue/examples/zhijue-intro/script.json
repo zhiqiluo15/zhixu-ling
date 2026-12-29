@@ -1,0 +1,51 @@
+{
+  "schema": "zhijue.project/v1",
+  "slug": "zhijue-intro",
+  "title": "智觉 · 智序视觉介绍",
+  "format": { "width": 1920, "height": 1080, "fps": 30 },
+  "voice": { "provider": "edge", "voice": "zh-CN-YunjianNeural", "rate": "+0%" },
+  "gap": 0.42,
+  "tail": 1.1,
+  "scenes": [
+    {
+      "id": "s1",
+      "kind": "title",
+      "kicker": "ZHIXU VISION · 智序视觉",
+      "title": "智觉",
+      "subtitle": "让智序会画、会演、会自检",
+      "narration": "智觉，全称智序视觉，是智序体系里专门负责看和画的视觉创作层。"
+    },
+    {
+      "id": "s2",
+      "kind": "bullets",
+      "title": "你写脚本，剩下的交给流水线",
+      "narration": "你只需要写脚本。智觉把画面、中文配音和逐句字幕自动生成，再用虚拟时钟逐帧出片；抽帧接触印样和质量门禁，会拦住黑帧、卡顿和编码问题。",
+      "items": [
+        { "icon": "code", "head": "代码作画", "desc": "SVG 与 HTML 生成图表、信息图和动画" },
+        { "icon": "mic", "head": "中文配音", "desc": "神经语音逐段合成，自动对齐时间轴" },
+        { "icon": "captions", "head": "自动字幕", "desc": "词边界时间戳，逐句对齐并导出 SRT" },
+        { "icon": "shield", "head": "抽帧自检", "desc": "确定性渲染，QC 拦截黑帧、冻结与坏编码" }
+      ]
+    },
+    {
+      "id": "s3",
+      "kind": "metrics",
+      "title": "第一次实测：链路已经跑通",
+      "narration": "昨晚的第一次实测：一支十二秒、三百六十帧的高清样片，渲染用了不到三十七秒，格式、首帧和冻结检查全部通过，成片只有一点六兆。",
+      "metrics": [
+        { "value": "1080P", "label": "1920×1080 · 30fps" },
+        { "value": "360", "label": "帧确定性逐帧渲染" },
+        { "value": "36.8s", "label": "12 秒样片渲染耗时" },
+        { "value": "0", "label": "QC 未通过项 · 成片 1.59MB" }
+      ],
+      "note": "2026-12-29 · 本机 RTX 5060 · 无生图 API 费用"
+    },
+    {
+      "id": "s4",
+      "kind": "outro",
+      "title": "完整闭环",
+      "subtitle": "独立能力包 zhixu-vision · 轻量起步，逐档接入智序之灵",
+      "narration": "智觉先作为独立能力包运行，不打扰智序之灵主树。轻量，是起步快；完整，是从脚本到成片每一环都闭合。现在，第一条流水线已经跑通。"
+    }
+  ]
+}

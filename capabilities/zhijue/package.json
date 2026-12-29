@@ -1,0 +1,27 @@
+{
+  "name": "zhixu-vision",
+  "version": "0.3.3",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "智觉（zhixu-vision）：智序体系视听内容生产层 — 脚本/笔记/数据到配音、字幕、代码画面（L1）与可插拔生成素材（L2/L3 规划中）的契约化 QC 流水线 + stdio MCP Server；能力分层见 docs/VISION.md",
+  "bin": {
+    "zhijue": "bin/zhijue.mjs",
+    "zhijue-mcp": "src/mcp-server.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "mcp": "node src/mcp-server.mjs",
+    "smoke": "node scripts/smoke-mcp.mjs"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.31.0",
+    "ffmpeg-static": "^5.3.0",
+    "html2mp4": "^0.1.0",
+    "msedge-tts": "^2.1.1",
+    "zod": "4.6.6"
+  }
+}

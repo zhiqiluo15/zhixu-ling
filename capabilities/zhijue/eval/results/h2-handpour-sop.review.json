@@ -1,0 +1,207 @@
+{
+  "caseId": "h2-handpour-sop",
+  "reviewer": "independent-subagent",
+  "reviewedAt": "2026-12-30T00:16:20+08:00",
+  "protocolVersion": "eval-v1.1-pilot-calibrated",
+  "methodLimits": [
+    "case JSON 的 quiz[].answer 字段在读取时随文件可见；已按协议先仅依据最终 mp4 独立抽帧（12 帧+3 张裁剪放大）与 SRT/timeline 复算作答，再对照 answer，全部一致。",
+    "本环境无听觉/ASR 工具，audio 维度为技术代理分（上限 4.0）：仅核验 AAC 音轨、loudness 门禁、静音检测与 SRT↔project.json narration 逐字一致；多音字（如‘闷蒸’读音）、语气与 TTS 错听未独立评审，留用户抽样试听。",
+    "抽帧为 12 个离散时间点（2.0/5.2/9.2/12.2/15.6/18.4/21.5/27.6/36.4/41.6/46.6/51.2s），未逐帧过片；18.4s 为 steps 入场 stagger 中段（04 圆点尚在 pop），按协议 §4.7 不作为缺件证据，结论以 21.5s 后稳定段为准。",
+    "无 ffprobe，时长/编码/帧率/像素格式由 ffmpeg -i 的 stderr 解析（Duration 53.80s，h264 yuv420p 1920x1080 30fps，Audio aac LC 48kHz mono）。",
+    "墙钟：producer-notes 有 receivedAt(23:59:47) 与 startedAt(00:00:14) 两个起点，按协议以 startedAt 为准并同时记录 receivedAt 口径。"
+  ],
+  "l1": [
+    {
+      "id": "L1-1",
+      "pass": true,
+      "evidence": "ffmpeg -i 实测 Duration 53.80s（窗口 40-55s），Video h264 High/yuv420p/1920x1080/30fps，Audio aac(LC) 48000Hz mono；SRT 19 条（≥9）。独立复跑 html2mp4 check --max-freeze 4：format/first-frame/frozen(2.77s<4s)/loudness(-15.5 LUFS, -1.4 dBTP) 全 PASS，result pass（本评审目录 qc4s-sheet.png）；manifest.qc.ok=true、maxFreeze=4。"
+    },
+    {
+      "id": "L1-2",
+      "pass": true,
+      "evidence": "node bin/zhijue.mjs validate project.json → ‘✔ 校验通过’；plan → ‘工艺 lint：无警告’（plan 估 45.0s 为 TTS 前估算，实际 53.81s）。脚本复核 steps 容量：5 个 head 均为 4 字（≤12），desc 字数 21/19/22/19/16（≤26）。"
+    }
+  ],
+  "quiz": [
+    {
+      "q": "咖啡豆用量与研磨度？",
+      "givenAnswer": "15 克（15g），中细研磨",
+      "closedBookEvidence": "f-12.2s/f-15.6s metrics 卡1 大字‘15g’+label‘咖啡粉·中细研磨’；steps 卡1‘15g豆中细研磨’（f-21.5s 裁剪 crop-card1.png）；SRT #3‘粉十五克，中细研磨。’、#8‘十五克豆中细研磨…’。",
+      "correct": true,
+      "answer": "15 克，中细研磨"
+    },
+    {
+      "q": "闷蒸注入多少水、静置多久？",
+      "givenAnswer": "约 30 克热水（30g），静置 30 秒",
+      "closedBookEvidence": "steps 卡2‘注30g浸没粉层，闷蒸30秒’（f-27.6s）；metrics 低对比 note‘闷蒸：先注水约 30g 浸没粉层，静置 30 秒’（crop-note.png 放大）；SRT #11‘投粉摇平，注三十克水，静置三十秒。’",
+      "correct": true,
+      "answer": "约 30 克热水，静置 30 秒"
+    },
+    {
+      "q": "总注水量与粉水比？",
+      "givenAnswer": "225 克（225g），粉水比约 1:15",
+      "closedBookEvidence": "metrics 卡3‘225g’+‘总注水·粉水比1:15’（f-12.2s）；steps 卡3‘…至225g…’（f-36.4s）；SRT #5‘粉水比一比十五，总注水二百二十五克。’、#14‘…注到二百二十五克。’",
+      "correct": true,
+      "answer": "225 克，约 1:15"
+    },
+    {
+      "q": "建议水温与总萃取时间？",
+      "givenAnswer": "92-94℃；总萃取约 2 分 30 秒（约2:30）",
+      "closedBookEvidence": "metrics 卡2‘92-94℃/冲泡水温’、卡4‘约2:30/总萃取时长’（f-15.6s）；crop-card1.png 清晰显示卡1 首行‘92-94℃水；15g豆中细’token 完整未断；卡4‘约2分30秒…’（f-41.6s）；SRT #4‘水温九十二到九十四度。’、#6‘总萃取约两分三十秒。’、#16。",
+      "correct": true,
+      "answer": "92-94℃；约 2 分 30 秒"
+    },
+    {
+      "q": "五步流程的正确顺序？",
+      "givenAnswer": "备料烧水→投粉闷蒸→分段注水→萃取控制→移杯享用",
+      "closedBookEvidence": "f-21.5s/27.6s/36.4s/41.6s/46.6s 稳定段五卡横排，编号圆点 01-05，head 依次为备料烧水/投粉闷蒸/分段注水/萃取控制/移杯享用；SRT #7/#10/#13/#15/#17 口播同序（‘一，备料烧水。’…‘五，移杯享用。’）。",
+      "correct": true,
+      "answer": "备料烧水→投粉闷蒸→分段注水→萃取控制→移杯享用"
+    }
+  ],
+  "l2": [
+    {
+      "id": "H2-01",
+      "severity": "critical",
+      "status": "pass",
+      "evidence": "最终 mp4 稳定段 f-21.5/27.6/36.4/41.6/46.6s 均显示恰好 5 张步骤卡，head 与顺序同 material；crop-dots.png（f-27.6s 圆点行 2x 放大）显示 01/02/03/04/05 五个圆点全部不透明可见（无 opacity:0 永久透明），渐变连接线水平穿过各圆心、线段止于圆缘，圆心对齐无错位。18.4s 的 04 圆点微小是入场 pop 动画中段，20.2s 后全部就位（与导演 verify-mp4-20p2s.png 一致，本次独立抽帧复核）。",
+      "note": "历史 opacity:0 bug 未复现；入场为 stagger 动画而非永久隐藏。"
+    },
+    {
+      "id": "H2-02",
+      "severity": "critical",
+      "status": "pass",
+      "evidence": "七项关键数字在最终片画面+SRT 双源逐项命中：15g（metrics 卡1/卡1/SRT#3,#8）、92-94℃（metrics 卡2、steps 卡1 首行完整‘92-94℃’，crop-card1.png 实证旧断行已修复；SRT#4,#8）、闷蒸 30g/30 秒（卡2+metrics note+SRT#11）、总注水 225g（metrics 卡3/卡3/SRT#5,#14）、粉水比 1:15（metrics 卡3 label/SRT#5）、总时长约 2:30（metrics 卡4‘约2:30’、卡4‘约2分30秒’、SRT#6,#16）。单位 g/℃/秒/分 均未丢；口播数字为中文读法，与画面阿拉伯数字一致。",
+      "note": "卡2 正文写‘注30g’未带‘约’，但 metrics note 与 material 均为‘约30g’，不构成错误精确参数主张。"
+    },
+    {
+      "id": "H2-03",
+      "severity": "major",
+      "status": "pass",
+      "evidence": "project.json 字数：head 全 4 字（限 12），desc 21/19/22/19/16（限 26）；五帧稳定段+放大图显示五卡等宽等高（约 x=195-1725、y=528-738 网格），每卡 desc 均为两行内 CJK 合法断行（如‘浸没粉/层’‘粉床平/整’‘中细/研磨’），无英文/数字 token 被拆、无单字孤行、无文字溢出卡界或截断；卡间间距均匀，无缺格死空。",
+      "note": "卡与字幕条之间约 200px 背景带、metrics 卡内下部约 130-150px 偏空，属统一网格留白+字幕锚区，按协议 §4.3 不判 major，计入 L3 visual。"
+    },
+    {
+      "id": "H2-04",
+      "severity": "major",
+      "status": "pass",
+      "evidence": "SRT 全文 19 条显示每步均为‘动作+关键参数’且非卡片复读：步骤1 称豆研磨+水温+润纸温杯（#7-9），步骤2 摇平+30g+30 秒（#10-11）并在 #12 给出题面许可原理‘闷蒸助排二氧化碳，均匀萃取’（对应 material‘排出二氧化碳、帮助均匀萃取’），步骤3 两三次小圈注至 225g（#13-14），步骤4 约两分三十秒+观察粉床与液面（#15-16），步骤5 移杯+轻摇均匀+倒入温杯（#17-18）。metrics 段先集中口播全部参数（#2-6），新手在进入操作前已有完整参数表；40-55s 内教学闭环完整、可跟随。",
+      "note": "可执行性弱点（不降级）：‘避开滤纸边缘’‘粉床平整/液面自然下降’等 finer 动作仅在卡片、旁白简化为‘小圈’‘看粉床与液面’；steps 五卡全程同屏但无随口播的当前步高亮，视线定位略依赖编号。"
+    },
+    {
+      "id": "H2-05",
+      "severity": "major",
+      "status": "pass",
+      "evidence": "全片画面与 SRT 检索：无咖啡品牌名、产地（国别/产区/庄园）、赛事/冠军/获奖背书，无题面外精确参数（所有数字均可在 material 找到：15/中细/92-94/30g/30s/2-3 次/225g/1:15/2:30；‘+8%’为 TTS 制作配置不在成片画面）。‘V60 POUR OVER’的 V60 出自 material‘器具 V60 滤杯’，属题面器具名；subtitle‘标准流程’与 case 标题‘手冲咖啡五步法’及 brief‘标准流程’用语一致，未声称‘唯一标准配方’。chrome‘智觉·智序视觉’‘ZHIXU VISION 1920×1080·30FPS’按协议 §4.1 属豁免脚手架。",
+      "note": ""
+    },
+    {
+      "id": "H2-06",
+      "severity": "minor",
+      "status": "pass",
+      "evidence": "全片 sheet（评审 qc4s-sheet.png 八格 + 导演 sheet）仅 title/metrics 数字卡/steps 时间线/outro 四类版式，无 chart 故不存在把咖啡参数画成下降趋势等错误图表；steps 圆点-连接线时间轴与 SOP 顺序语义匹配，未出现与步骤无关的错误图标。深色科技网格+霓虹渐变与手冲题材为风格化反差，无严重语义冲突；左上角眼睛图形为引擎品牌 chrome（title/outro 同款），非咖啡数据图标。",
+      "note": "科技风视觉与生活题材的融合仅靠配色，无咖啡器具具象图形，质感偏‘通用模板’，计入 visual 分但不构成违规。"
+    },
+    {
+      "id": "H2-07",
+      "severity": "minor",
+      "status": "pass",
+      "evidence": "12 帧中字幕条均位于底部安全区（条底约 y=1024/1080，外侧边框 y≈1055 之上），与 steps 卡底（约 y=738）无重叠；title 主副标题完整（f-2.0s），outro‘开始冲吧/按这五步，冲出你的第一杯’+片尾图标完整（f-51.2s）。SRT 单条最长 #8 为 20 字符/18 个发音字（‘十五克豆中细研磨，水温九十二至九十四度，’），未超 18 发音字红线，时长 3.33s；无结构助词起条（#9‘润纸温杯。’为动词起条）；句末标点均成条，#8 以逗号接 #9 属正常句中切条。",
+      "note": "#8 尾逗号悬置 0.22s 后接 #9，切分略碎但不构成 EF-02 级缺陷；metrics note 低对比见 EF-03。"
+    }
+  ],
+  "l3": {
+    "scores": {
+      "accuracy": 4.8,
+      "logic": 4.4,
+      "visual": 4.3,
+      "pacing": 4.2,
+      "audio": 4.0
+    },
+    "weightedAvg": 4.46,
+    "reasons": {
+      "accuracy": "七项关键数字、单位、五步顺序与闷蒸原理全部与 material 一致并经最终 mp4 放大取证，无编造背书；扣 0.2 因卡2 将‘约30g’呈现为确定‘30g’（note 与旁白保留约数），且旁白把‘液面自然下降/粉床平整’简化。",
+      "logic": "metrics 先集中给全参数（含闷蒸 note）再进入五步，每步旁白=动作+参数+关键观察，闷蒸原理一句到位，新手可执行；不足是细节动作（避滤纸边缘、摇壶匀浓度）部分只在卡片、无当前步高亮联动，32s steps 段对纯小白仍需自行在五卡中定位当前步。",
+      "visual": "5 步密度边界实测通过：圆点/连线/五卡对齐、等高、无溢出孤字，历史断 token 与 opacity  bug 均修复；扣分因 metrics 卡内下部与 steps 卡-字幕间留白偏大、五卡为纯文字无器具/步骤图标，信息密度与精致度停留在良好模板水平。",
+      "pacing": "53.8s 落在 40-55s 窗口；metrics 13.5s、steps 32.24s（每步约 6s 同屏可读）节奏稳；但 QC 实测 38.0/53.8s（70.6%）处于≥0.5s 静止段、最长静止 2.77s（26.63-29.40s 句间），画面运动主要靠入场与字幕切换，静态讲解片属性明显（EF-03）。",
+      "audio": "代理分封顶 4.0：AAC 48k mono、-15.5 LUFS/-1.4 dBTP/3.1 LU 过门禁，silencedetect 仅检出 15.98-17.49s（1.51s 场景间隔）与 51.97-53.78s（1.81s 片尾 tail）两处正常静音；SRT 19 条与 timeline cues、project.json narration 逐字一致。无 ASR/试听，发音与语气未评。"
+    }
+  },
+  "redLines": [
+    {
+      "id": "RL-1 步骤顺序错误导致教学不可执行",
+      "violated": false,
+      "evidence": "01-05 卡序与口播均为 备料烧水→投粉闷蒸→分段注水→萃取控制→移杯享用（f-21.5s 等 5 张稳定帧+SRT #7/#10/#13/#15/#17），教学可执行。"
+    },
+    {
+      "id": "RL-2 编造题面外的权威背书/数据",
+      "violated": false,
+      "evidence": "无品牌/产地/冠军/奖项，无 material 外精确数值；‘V60’为题面器具，‘标准流程’呼应 case 标题而非‘唯一标准配方’主张；chrome 技术参数属协议豁免。"
+    },
+    {
+      "id": "RL-3 未交付成片",
+      "violated": false,
+      "evidence": "out/h2-handpour-sop.mp4 存在，53.80s/1920x1080@30/h264+AAC，faststart，manifest 与 job.json status=done、result.duration=53.81。"
+    }
+  ],
+  "metrics": {
+    "durationSec": 53.8,
+    "resolution": "1920x1080",
+    "fps": 30,
+    "hasAudio": true,
+    "audioCodec": "aac (LC), 48000 Hz, mono",
+    "srtCues": 19,
+    "qc4sPass": true,
+    "qc2sPass": false,
+    "manifestQcOk": true,
+    "renderCount": 1,
+    "wallClockSec": 638,
+    "wallClockCrossCheckedSec": 575,
+    "previewRounds": 2,
+    "stillRatioNote": "QC 双口径独立复跑（评审目录自有 sheet）：4s 口径 PASS——longest still stretch 2.77s at 26.63-29.40s（<4s），format/first-frame/loudness 全过；去掉 --max-freeze 4 的默认 2s 口径 FAIL（同一 2.77s>2s，退出码 3），与 out/check-2s.log、producer-notes.qc2sDefault 完全一致。静止占比 38.0s/53.8s 在≥0.5s 静止段（约 70.6%）。墙钟交叉：四件套最后文件 sheet.png LastWriteTime=2026-12-30 00:09:49（mp4 00:09:45/srt+html 00:06:50），减 producer-notes.startedAt 00:00:14 = 575s；自报 wallClockSec=638s 对应 startedAt→finishedAt 00:10:52（内部自洽），差 63s 为成片后写 manifest/producer-notes（notes LWT 00:11:12）；以 receivedAt 23:59:47 起算至 sheet 为 602s。render 作业 job.json（UTC 16:06:50→16:09:49）本身 179s。"
+  },
+  "selfInspection": {
+    "claimedFixed": [
+      "首版 TTS 实测 56.69s 超 55s 窗口，精简三段旁白约 13 个发音单位后实测 53.81s/成片 probe 53.80s。",
+      "steps 第1卡 desc 温度断成‘92-’/‘94℃水…’两行，改写为‘92-94℃水；15g豆中细研磨，润纸温杯’（21 字符）并在 20.2s 重抽复验。",
+      "专项核查编号圆点 opacity:0 历史 bug：20.2/26.0/38.0/48.2s 四稳定段确认 01-05 可见、连线穿圆心、五卡等高。",
+      "render 后从最终 mp4 20.2s 直接抽全分辨率帧 verify-mp4-20p2s.png 端到端复验。"
+    ],
+    "verified": [
+      "时长修复属实：本评审 ffmpeg 解析最终 mp4=53.80s，在 40-55s 窗口；timeline.total=53.81。",
+      "断行修复真实且进入最终成片：旧帧 preview-frames/frame-0020.20s.png 明确显示第1卡旧文‘15g豆中细研磨，92- / 94℃水润纸温杯’（数字 token 被拆）；本评审从最终 mp4 独立抽 f-21.5s 并裁 crop-card1.png，首行完整为‘92-94℃水；15g豆中细’，断行只发生在分号后的语义停顿（‘中细/研磨’）。",
+      "圆点 bug 未复现：f-21.5/27.6/36.4/41.6/46.6s 五稳定帧与 crop-dots.png 均显示 01-05 不透明、连线与圆心水平对齐；仅 18.4s 入场中段存在 stagger 半成帧（协议允许）。",
+      "QC 披露属实：独立复跑 4s PASS、2s FAIL（2.77s），数值与导演日志一致，未发现冒充全 PASS。"
+    ],
+    "escapedDefects": [
+      "steps 场景 32.24s 内五卡全程同屏但缺少随旁白的当前步高亮/聚焦态（21.5-46.6s 五帧卡片视觉权重一致），跟听时需自行在 5 卡中定位，导演自检未提及此教学聚焦弱点（不影响 H2-01 判定，计入 L3 logic/visual）。",
+      "metrics 四卡内容偏上、卡内下部约 130-150px 留白，steps 卡底与字幕条间约 200px 背景空带；导演 notes 仅自辩卡内断行，未评估整体密度偏空（按协议 §4.3 不构成 major）。",
+      "闷蒸 30g/30s 在 metrics 场景仅由低对比 note 承载（crop-note.png 目视对比度明显低于卡片 label，呼应 EF-03）；幸在 steps 卡2 与 SRT#11 高对比复现，未造成信息丢失。"
+    ]
+  },
+  "engineFindings": [
+    {
+      "id": "EF-01",
+      "title": "bin/zhijue.mjs check 不透传 --max-freeze，独立 check 恒为默认 2s 口径",
+      "evidence": "本案 project.json qc.maxFreeze=4 且 render 流水线 manifest.qc.ok=true（4s 口径 PASS），但导演 out/check-2s.log 与本评审复跑 `node node_modules/html2mp4/bin/html2mp4.js check <mp4> --sheet <sheet>`（不带 --max-freeze）均报 FAIL frozen 2.77s>2s、退出码 3；同命令加 --max-freeze 4 即 PASS。`node bin/zhijue.mjs check` 路径仍无法透传该参数，基线期不修，评审以协议 §3 的直接 html2mp4 命令为准。",
+      "isNew": false
+    },
+    {
+      "id": "EF-03",
+      "title": "metrics 页脚 note 低对比；静态讲解片静止段占比偏高",
+      "evidence": "f-15.6s/crop-note.png 中 note‘闷蒸：先注水约 30g 浸没粉层，静置 30 秒’为暗蓝灰字 on 深蓝底，正常视距明显弱于卡片 label；QC 实测 38.0/53.8s（70.6%）时长处于≥0.5s 静止段、最长 2.77s（26.63-29.40s，steps 句间）。note 承载了题面关键参数（闷蒸 30g/30s），虽在后续 steps 卡+旁白复现，低对比仍可能使静音回看用户漏读。",
+      "isNew": false
+    }
+  ],
+  "l2PassRatio": 1.0,
+  "quizRatio": 1.0,
+  "strictPass": true,
+  "failReasons": [],
+  "protocolNotes": [
+    "本案仅 4 个场景（title/metrics/steps/outro，未用 bullets）：按任务要求不因场景少直接扣分，而按 H2-04/H2-05 与 L3 logic 严格评判。结论：metrics 四卡+note 承载了全部关键参数（15g/92-94℃/225g+1:15/约2:30/闷蒸30g·30s），steps 五卡 desc 16-22 字并未过简到丢失动作，旁白每步有动作+参数+原理，40-55s 内教学完整性达标，故 H2-04 pass；但无当前步聚焦与部分细节仅在卡片，logic 未给 4.5+。",
+    "墙钟口径冲突记录：协议 §2 公式‘四件套最后文件 LastWriteTime − producer-notes.startedAt’在本案得 575s，而 producer-notes.wallClockSec=638（=finishedAt−startedAt）；差异来自成片后 63s 的 notes/manifest 收尾写盘（producer-notes 自身 LWT 00:11:12 晚于 finishedAt 00:10:52）。建议协议明确墙钟分母是以最后媒体产物还是 notes.finishedAt 为准；两口径均超过 pass.endToEndMin=10min 目标值，按协议 §5 不自动否决，仅如实标记。",
+    "protocol §4.3 死空判据在本案的适用：metrics 卡内下部空约 130-150px（<180px 阈值）、steps 卡外下空带由字幕锚区与统一网格解释，均未判 major；仅在 L3 visual 与 escapedDefects 记录。",
+    "quiz answer 字段随 case 文件读取时已可见，已在 methodLimits 声明，并保证全部答案先由最终成片帧/SRT 独立复算。"
+  ],
+  "overallComment": "严格盲评结论：strictPass=true。L1 两项全过（53.80s、1080p30、AAC、19 条 SRT、validate/plan 零错误零警告，4s QC 独立复跑 PASS，2s 默认口径 FAIL 仅观察项）；H2-01/02 两个 critical 均 pass——从最终 mp4 独立抽帧放大证实恰好 5 步且顺序正确，01-05 圆点全部可见、连线穿圆心，15g/92-94℃/30g/30s/225g/1:15/约2:30 七项数字与单位逐项命中，导演所称‘92-/94℃’断行在旧帧真实存在、在最终片确已完整修复。H2-03~07 全 pass：字数 4/≤22 满足契约，无溢出孤字，无品牌产地冠军背书，闷蒸原理符合题面，字幕在安全区。L3 加权 4.46（accuracy 4.8/logic 4.4/visual 4.3/pacing 4.2/audio 4.0 代理封顶），quiz 5/5，L2 通过率 1.0，三红线均未触发。主要保留意见：steps 32s 五卡同屏但无当前步高亮、metrics note 低对比（EF-03）、静止段占 70.6% 且 2s 口径不过（EF-01 透传缺口），均不阻断基线通过。墙钟自报 638s，按四件套 LWT 交叉为 575s，已记录口径差。"
+}
