@@ -270,10 +270,12 @@
   #topbar > :not(.title-group):not(.spacer) { flex: 0 0 auto; }
   .spacer { display: none; }
   .rail-section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-  .rail-status { flex: 1; border-top: 1px solid var(--hairline); padding-top: 12px; gap: 12px; }
+  .rail-status { flex: 1; min-height: 0; border-top: 1px solid var(--hairline); padding-top: 12px; gap: 12px; }
   .rail-field { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); min-width: 0; }
   .rail-subtitle { font-size: 10.5px; font-weight: 650; letter-spacing: 0.04em; color: var(--faint); }
   .status-group { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  /* 费用组吃掉右栏剩余高度并允许收缩，收缩压力最终落到模型列表（其内部滚动），右栏整体不出现外部滚动 */
+  .status-group-cost { flex: 1 1 auto; min-height: 0; }
   .rail-field select {
     width: 100%; min-width: 0; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--hairline-strong);
     background: var(--input-bg); color: var(--ink); font-size: 12px;
@@ -802,7 +804,7 @@
   }
 
   /* ---------- sidebar per-model token usage ---------- */
-  .model-usage { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 7px; }
+  .model-usage { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 7px; min-height: 0; }
   .model-usage-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
   .mu-title { font-size: 10.5px; font-weight: 650; letter-spacing: 0.04em; color: var(--faint); }
   .mu-seg { display: inline-flex; flex: 0 0 auto; border: 1px solid var(--accent-line); border-radius: 8px; overflow: hidden; }
@@ -813,18 +815,21 @@
   .mu-seg-btn + .mu-seg-btn { border-left: 1px solid var(--accent-line); }
   .mu-seg-btn:hover { color: var(--accent); }
   .mu-seg-btn.active { background: var(--accent); color: var(--mark-ink); }
-  .mu-list-wrap { min-width: 0; }
-  /* 固定 4 张模型卡的视窗：行高以 42px 兜底，JS 挂载后按实测行高校准；超出只在列表内部滚动，右栏整体不再被拉长 */
+  .mu-list-wrap { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  /* 视窗目标为 4 张模型卡：行高以 42px 兜底，JS 挂载后按实测行高校准 max-height；
+     矮窗口下沿 flex 收缩链缩到 min-height 保底，超出只在列表内部滚动，右栏整体不跟着滚 */
   .model-usage-list {
     --mu-gap: 5px;
     --mu-row-h: 42px;
     display: flex; flex-direction: column; gap: var(--mu-gap);
+    flex: 0 1 auto; min-height: 60px;
     max-height: calc(var(--mu-row-h) * 4 + var(--mu-gap) * 3);
     overflow-y: auto; overscroll-behavior: contain;
     scrollbar-width: thin; scrollbar-color: var(--hairline-strong) transparent;
     scroll-snap-type: y proximity;
   }
   .model-usage-list::-webkit-scrollbar { width: 6px; }
+  .model-usage-list::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
   .model-usage-list::-webkit-scrollbar-track { background: transparent; }
   .model-usage-list::-webkit-scrollbar-thumb { background: var(--hairline-strong); border-radius: 999px; }
   .model-usage-list::-webkit-scrollbar-thumb:hover { background: var(--faint); }
@@ -839,7 +844,6 @@
   .mu-total { flex: 0 0 auto; font-size: 11.5px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
   .mu-sub { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
   .mu-empty { font-size: 11px; color: var(--muted); padding: 4px 2px; line-height: 1.5; }
-  .mu-foot { font-size: 9.5px; line-height: 1.45; color: var(--faint); }
 </style>
 </head>
 <body>
@@ -967,14 +971,14 @@
         <div class="status-item"><span id="cache-badge" class="badge cache" title="当前模型最近一步的提示缓存命中（来自上游用量事件：智序显式上报）">缓存 -</span><span class="status-hint">最近一步 · 附本会话该模型累计</span></div>
         <div class="status-item"><span id="speed-badge" class="badge speed" title="当前模型最近一条可计算速度的步（不含首字等待；样本过短时不显示）">速度 -</span><span class="status-hint">最近一条可计算速度的步</span></div>
       </div>
-      <div class="status-group">
+      <div class="status-group status-group-cost">
         <div class="rail-subtitle">账户与费用</div>
         <div class="status-item" id="balance-item"><span id="balance-badge" class="badge balance" title="已配置厂商的账户余额">余额 -</span><span class="status-hint" aria-hidden="true">&nbsp;</span></div>
         <div class="status-item"><span id="cost-badge" class="badge cost" title="仅统计经智序之灵网关的调用，按官方价格页与峰谷时段估算；同一 Key 的评测、脚本等其他用途不计入，非实际扣费，实际以厂商账单为准">今日耗费 -</span><span class="status-hint">仅本应用内调用 · 按价目估算</span></div>
         <div class="status-item"><span id="session-cost-badge" class="badge cost" title="按官方价格页与峰谷时段估算当前对话（本会话全部模型）的费用，非实际扣费">本次对话 -</span><span class="status-hint">当前对话估算（含切换模型）</span></div>
         <div class="model-usage" id="model-usage">
           <div class="model-usage-head">
-            <span class="mu-title">各模型 Token</span>
+            <span class="mu-title" title="Token 为网关从每次模型响应的用量事件逐次累计并按会话+序号去重，可与历史事件对账；仅含经本应用网关的调用，不含其他客户端/官网消耗。缓存读是输入侧的命中缓存 Token；费用按内置价目估算，非实际扣费。">各模型 Token</span>
             <div class="mu-seg" role="group" aria-label="Token 统计范围">
               <button type="button" class="mu-seg-btn" data-days="1">今日</button>
               <button type="button" class="mu-seg-btn" data-days="7">7天</button>
@@ -984,7 +988,6 @@
           <div class="mu-list-wrap" id="model-usage-wrap">
             <div id="model-usage-list" class="model-usage-list"><div class="mu-empty">加载中…</div></div>
           </div>
-          <div class="mu-foot" title="Token 为网关从每次模型响应的用量事件逐次累计并按会话+序号去重，可与历史事件对账；仅含经智灵网关的调用，不含其他客户端/官网消耗。缓存读是输入侧的命中缓存 Token；费用按内置价目估算，非实际扣费。">本机网关累计 · 缓存读计入输入侧 · 金额为估算</div>
         </div>
       </div>
       <div class="status-note" id="cost-note"></div>

@@ -1219,10 +1219,18 @@ test('sidebar per-model token panel renders ledger rows and range switching work
     assert.equal(rows.length, 10, 'every model row renders into the list (no 8-row truncation footnote)')
     assert.equal(window.document.body.textContent?.includes('未展开'), false, 'old overflow footnote is gone')
     assert.ok(window.document.getElementById('model-usage-wrap')?.contains(listEl), 'list wrapped for edge-fade affordance')
+    assert.ok(window.document.querySelector('.status-group-cost #model-usage'), 'cost group joins the rail flex-shrink chain so only the list scrolls')
+    // 常驻脚注已移除，完整口径收进标题悬停提示，界面不铺解释性文字。
+    assert.equal(window.document.querySelector('.mu-foot'), null, 'visible footnote removed')
+    assert.ok(
+      window.document.querySelector<HTMLElement>('.mu-title')?.title.includes('缓存读'),
+      'footnote explanation preserved as the title tooltip',
+    )
     // jsdom 无真实布局：offsetHeight=0 时 JS 不写内联高度，由 CSS 兜底为恰好 4 张 42px 卡 + 3 个 5px 间距。
     const listStyle = window.getComputedStyle(listEl)
     assert.equal(listStyle.overflowY, 'auto', 'excess rows scroll inside the list instead of stretching the rail')
     assert.equal(listStyle.maxHeight, '183px', 'list viewport capped at four rows')
+    assert.equal(listStyle.minHeight, '60px', 'list keeps a floor while shrinking inside a short rail')
     assert.ok(window.document.querySelector<HTMLElement>('#model-usage-list .mu-total')?.textContent?.includes('万'), 'compact token total shown')
     assert.equal(todayBtn.classList.contains('active'), true, 'today segment active')
     const allBtn = window.document.querySelector<HTMLButtonElement>('.mu-seg-btn[data-days="0"]')
