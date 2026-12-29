@@ -845,6 +845,93 @@
   .mu-total { flex: 0 0 auto; font-size: 11.5px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
   .mu-sub { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
   .mu-empty { font-size: 11px; color: var(--muted); padding: 4px 2px; line-height: 1.5; }
+
+  /* ---------- 能力中心（D51） ---------- */
+  .cap-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px; }
+  .cap-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 2px; }
+  .cap-toolbar-hint { font-size: 10.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cap-refresh-btn {
+    display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto;
+    border: 1px solid var(--hairline-strong); background: var(--control-bg); color: var(--ink-2);
+    border-radius: 999px; padding: 4px 11px; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer;
+    transition: border-color .16s ease, color .16s ease, background .16s ease;
+  }
+  .cap-refresh-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .cap-refresh-btn:disabled { opacity: .65; cursor: default; }
+  .cap-refresh-glyph { display: inline-block; font-size: 13px; line-height: 1; }
+  .cap-refresh-btn.busy .cap-refresh-glyph { animation: cap-spin .75s linear infinite; }
+  @keyframes cap-spin { to { transform: rotate(360deg); } }
+  .cap-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 2px 2px 10px; scrollbar-width: thin; }
+  .cap-group { display: flex; flex-direction: column; gap: 8px; }
+  .cap-group-title { display: flex; align-items: center; gap: 7px; font-size: 10.5px; font-weight: 700; letter-spacing: .08em; color: var(--muted); padding: 0 2px; }
+  .cap-group-count { font-size: 10px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 1px 7px; letter-spacing: 0; }
+  .cap-card {
+    position: relative; border: 1px solid var(--hairline); border-radius: 14px; padding: 11px 11px 9px;
+    background: var(--card-bg); backdrop-filter: blur(18px) saturate(1.35); -webkit-backdrop-filter: blur(18px) saturate(1.35);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .04);
+    animation: cap-in .34s cubic-bezier(.2, .8, .2, 1) both;
+    transition: transform .18s cubic-bezier(.2, .8, .2, 1), border-color .18s ease, box-shadow .18s ease;
+  }
+  @keyframes cap-in { from { opacity: 0; transform: translateY(7px) scale(.985); } to { opacity: 1; transform: none; } }
+  .cap-card:hover { border-color: var(--accent-line); box-shadow: var(--shadow-float); transform: translateY(-1px); }
+  .cap-card-main { display: flex; align-items: flex-start; gap: 10px; width: 100%; border: 0; background: transparent; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+  .cap-glyph {
+    flex: 0 0 auto; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
+    font-size: 15px; font-weight: 700; color: #fff; letter-spacing: 0;
+    background: linear-gradient(145deg, var(--cap-c1, var(--accent)), var(--cap-c2, #6b74d8));
+    box-shadow: 0 4px 10px rgba(43, 54, 168, .22);
+  }
+  .cap-card-head { flex: 1; min-width: 0; }
+  .cap-name-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .cap-name { font-size: 13px; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cap-badge { flex: 0 0 auto; font-size: 9px; font-weight: 700; line-height: 1; padding: 3px 6px; border-radius: 999px; letter-spacing: .05em; }
+  .cap-badge-builtin { background: var(--accent-soft); color: var(--accent); }
+  .cap-badge-mcp { background: rgba(47, 133, 90, .13); color: var(--ok); }
+  .cap-chevron { flex: 0 0 auto; margin-top: 3px; color: var(--faint); transition: transform .2s ease; }
+  .cap-card.expanded .cap-chevron { transform: rotate(180deg); }
+  .cap-tagline { margin: 4px 0 0; font-size: 11.5px; line-height: 1.5; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .cap-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-size: 10.5px; color: var(--faint); }
+  .cap-meta-sep { width: 3px; height: 3px; border-radius: 50%; background: var(--faint); flex: 0 0 auto; }
+  .cap-risk { font-weight: 600; }
+  .cap-risk-low { color: var(--ok); }
+  .cap-risk-medium { color: var(--warn); }
+  .cap-risk-high { color: var(--danger); }
+  .cap-status { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+  .cap-status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: 0 0 auto; }
+  .cap-status.ok { color: var(--ok); }
+  .cap-status.ok .cap-status-dot { background: var(--ok); box-shadow: 0 0 0 3px rgba(47, 133, 90, .14); }
+  .cap-status.error { color: var(--danger); }
+  .cap-status.error .cap-status-dot { background: var(--danger); box-shadow: 0 0 0 3px rgba(192, 57, 43, .12); }
+  .cap-status.probing { color: var(--warn); }
+  .cap-status.probing .cap-status-dot { background: var(--gold); animation: cap-pulse 1s ease-in-out infinite; }
+  @keyframes cap-pulse { 50% { opacity: .3; } }
+  .cap-target { margin-top: 6px; font-family: var(--mono); font-size: 10px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cap-examples { display: flex; flex-direction: column; gap: 5px; margin-top: 9px; }
+  .cap-example {
+    display: flex; align-items: flex-start; gap: 6px; text-align: left; width: 100%;
+    border: 1px solid var(--hairline); background: var(--input-bg); color: var(--ink-2);
+    border-radius: 9px; padding: 6px 9px; font: inherit; font-size: 11px; line-height: 1.45; cursor: pointer;
+    transition: border-color .15s ease, color .15s ease, background .15s ease, transform .12s ease;
+  }
+  .cap-example:hover { border-color: var(--accent-line); color: var(--accent); background: var(--accent-soft); }
+  .cap-example:active { transform: scale(.99); }
+  .cap-example-prefix { flex: 0 0 auto; color: var(--accent); font-weight: 800; line-height: 1.45; }
+  .cap-example-text { flex: 1; min-width: 0; }
+  .cap-tools { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+  .cap-tool {
+    font-family: var(--mono); font-size: 9.5px; color: var(--ink-2); background: var(--code-bg);
+    border: 1px solid var(--hairline); padding: 2px 6px; border-radius: 6px; max-width: 100%;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .cap-error { margin-top: 8px; font-size: 10.5px; line-height: 1.5; color: var(--danger); background: rgba(192, 57, 43, .08); border: 1px solid rgba(192, 57, 43, .18); border-radius: 8px; padding: 6px 8px; }
+  .cap-empty { border: 1px dashed var(--hairline-strong); border-radius: 12px; padding: 18px 14px; text-align: center; font-size: 11.5px; line-height: 1.7; color: var(--muted); }
+  .cap-skeleton { height: 104px; border-radius: 14px; border: 1px solid var(--hairline); background: linear-gradient(100deg, rgba(0, 0, 0, .035) 40%, rgba(0, 0, 0, .07) 50%, rgba(0, 0, 0, .035) 60%); background-size: 200% 100%; animation: cap-shimmer 1.25s linear infinite; }
+  .cap-skeleton.short { height: 88px; }
+  @keyframes cap-shimmer { to { background-position: -200% 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .cap-card, .cap-refresh-glyph, .cap-status-dot, .cap-skeleton { animation: none !important; }
+    .cap-card, .cap-example, .cap-refresh-btn { transition: none !important; }
+  }
 </style>
 </head>
 <body>
@@ -855,6 +942,7 @@
       <button id="tab-sessions" class="sidebar-tab active" type="button" role="tab" aria-selected="true">会话</button>
       <button id="tab-knowledge" class="sidebar-tab" type="button" role="tab" aria-selected="false" title="用自然语言检索并提问历史会话与笔记">知识库</button>
       <button id="tab-files" class="sidebar-tab" type="button" role="tab" aria-selected="false" title="当前会话的工作区文件">文件</button>
+      <button id="tab-capabilities" class="sidebar-tab" type="button" role="tab" aria-selected="false" title="内置能力与已接入的插件">能力</button>
     </div>
     <div id="pane-sessions" class="sidebar-pane">
       <div class="new-session">
@@ -922,6 +1010,17 @@
         <div class="kb-section-title" id="kb-results-title" hidden>相关片段（点击卡片打开对应会话或笔记）</div>
         <div id="kb-results" class="kb-list"></div>
         <div id="kb-empty" class="kb-empty" hidden></div>
+      </div>
+    </div>
+    <div id="pane-capabilities" class="sidebar-pane" hidden>
+      <div class="cap-wrap">
+        <div class="cap-toolbar">
+          <span class="cap-toolbar-hint">点示例即可填入输入框</span>
+          <button id="cap-refresh-btn" class="cap-refresh-btn" type="button" title="重新检测已接入插件的握手与工具清单">
+            <span class="cap-refresh-glyph" aria-hidden="true">↻</span>检测插件
+          </button>
+        </div>
+        <div id="cap-list" class="cap-list" aria-live="polite"></div>
       </div>
     </div>
   </aside>
@@ -1544,10 +1643,10 @@
   // ---------- sidebar workspace files ----------
 
   function setSidebarTab(tab) {
-    const known = tab === 'files' || tab === 'knowledge' || featureTabs.some(item => item.id === tab && item.visible);
+    const known = tab === 'files' || tab === 'knowledge' || tab === 'capabilities' || featureTabs.some(item => item.id === tab && item.visible);
     const active = known ? tab : 'sessions';
     state.sidebarTab = active;
-    const tabIds = [['sessions', 'tab-sessions'], ['knowledge', 'tab-knowledge'], ['files', 'tab-files'], ...featureTabs.map(item => [item.id, item.button.id])];
+    const tabIds = [['sessions', 'tab-sessions'], ['knowledge', 'tab-knowledge'], ['files', 'tab-files'], ['capabilities', 'tab-capabilities'], ...featureTabs.map(item => [item.id, item.button.id])];
     for (const [name, tabId] of tabIds) {
       const button = $(tabId);
       if (!button) continue;
@@ -1557,6 +1656,7 @@
     $('pane-sessions').hidden = active !== 'sessions';
     $('pane-files').hidden = active !== 'files';
     $('pane-knowledge').hidden = active !== 'knowledge';
+    $('pane-capabilities').hidden = active !== 'capabilities';
     for (const item of featureTabs) {
       item.pane.hidden = active !== item.id;
       if (active === item.id) {
@@ -1566,6 +1666,7 @@
     if (active === 'files') reloadFileTree();
     else if (active === 'sessions') closePreview();
     else if (active === 'knowledge') onKnowledgeShow();
+    else if (active === 'capabilities') onCapabilitiesShow();
   }
 
   function currentWorkspace() {
@@ -4979,9 +5080,281 @@
       sessionStorage.removeItem(HOT_RELOAD_DRAFT_KEY);
     }
   } catch {}
+  // ---------- 能力中心（D51：内置能力包 + MCP 插件状态） ----------
+  const CAP_RISK_LABEL = { low: '低风险', medium: '需联网', high: '高权限' };
+  const CAP_PALETTES = [
+    ['#2b36a8', '#6b74d8'], ['#0f766e', '#2dd4bf'], ['#b4531a', '#f0a35e'],
+    ['#7c2d92', '#c084fc'], ['#1d4ed8', '#60a5fa'], ['#9d2b2b', '#f08a7a'],
+    ['#3f6212', '#a3a847'],
+  ];
+  const capUi = { loaded: false, loading: false, probing: false, data: null, expanded: new Set() };
+
+  function capChevron() {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('width', '13'); svg.setAttribute('height', '13'); svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none'); svg.setAttribute('stroke', 'currentColor'); svg.setAttribute('stroke-width', '2.4');
+    svg.setAttribute('stroke-linecap', 'round'); svg.setAttribute('stroke-linejoin', 'round'); svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', 'M6 9l6 6 6-6');
+    svg.append(path);
+    return svg;
+  }
+
+  function capFillComposer(prompt) {
+    const input = $('prompt-input');
+    input.value = prompt;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+
+  function createCapExample(prompt) {
+    const button = el('button', 'cap-example', '');
+    button.type = 'button';
+    const prefix = el('span', 'cap-example-prefix', '›');
+    const text = el('span', 'cap-example-text', prompt);
+    button.append(prefix, text);
+    button.addEventListener('click', event => {
+      event.stopPropagation();
+      capFillComposer(prompt);
+    });
+    return button;
+  }
+
+  function toggleCapCard(card, main, tools, key) {
+    const open = capUi.expanded.has(key);
+    if (open) capUi.expanded.delete(key); else capUi.expanded.add(key);
+    card.classList.toggle('expanded', !open);
+    main.setAttribute('aria-expanded', String(!open));
+    if (tools) tools.hidden = open;
+  }
+
+  function capStatusView(probe) {
+    switch (probe && probe.status) {
+      case 'ok':
+        return { cls: 'ok', text: `连接正常 · ${probe.toolCount} 个工具`, title: `握手耗时 ${probe.durationMs}ms` };
+      case 'error':
+        return { cls: 'error', text: '连接失败', title: probe.error || '探测失败' };
+      case 'probing':
+        return { cls: 'probing', text: '正在检测…', title: '正在启动插件并完成 MCP 握手' };
+      case 'unsupported':
+        return { cls: '', text: 'HTTP 插件', title: probe.reason || 'HTTP 插件配置已随会话加载' };
+      default:
+        return { cls: '', text: '已配置 · 新会话挂载', title: '插件随每个新会话启动，可点「检测插件」立即握手验证' };
+    }
+  }
+
+  function capCompactTarget(target, transport) {
+    if (transport === 'http') {
+      try {
+        const url = new URL(target);
+        return url.host + (url.pathname && url.pathname !== '/' ? url.pathname : '');
+      } catch { return target; }
+    }
+    const parts = String(target || '').split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return '';
+    const entry = (parts[parts.length - 1].split(/[\\/]/).pop() || parts[parts.length - 1]);
+    const launcher = (parts[0].split(/[\\/]/).pop() || parts[0]);
+    return parts.length > 1 ? `${entry} · ${launcher}` : launcher;
+  }
+
+  function createBuiltinCard(item, index) {
+    const key = `builtin:${item.id}`;
+    const card = el('article', 'cap-card');
+    card.style.animationDelay = `${Math.min(index * 28, 280)}ms`;
+    const palette = CAP_PALETTES[index % CAP_PALETTES.length];
+    card.style.setProperty('--cap-c1', palette[0]);
+    card.style.setProperty('--cap-c2', palette[1]);
+
+    const main = el('button', 'cap-card-main');
+    main.type = 'button';
+    main.setAttribute('aria-expanded', String(capUi.expanded.has(key)));
+    main.append(el('span', 'cap-glyph', item.glyph));
+    const head = el('span', 'cap-card-head');
+    const nameRow = el('span', 'cap-name-row');
+    nameRow.append(el('span', 'cap-name', item.name), el('span', 'cap-badge cap-badge-builtin', '内置'));
+    head.append(nameRow, el('p', 'cap-tagline', item.tagline));
+    main.append(head, capChevron());
+    card.append(main);
+
+    const meta = el('div', 'cap-meta');
+    meta.append(
+      el('span', `cap-risk cap-risk-${item.risk}`, CAP_RISK_LABEL[item.risk] || ''),
+      el('span', 'cap-meta-sep'),
+      el('span', null, `${item.tools.length} 个工具`),
+    );
+    card.append(meta);
+
+    if (item.examples && item.examples.length) {
+      const examples = el('div', 'cap-examples');
+      for (const prompt of item.examples) examples.append(createCapExample(prompt));
+      card.append(examples);
+    }
+
+    const tools = el('div', 'cap-tools');
+    tools.hidden = !capUi.expanded.has(key);
+    for (const tool of item.tools) tools.append(el('span', 'cap-tool', tool));
+    card.append(tools);
+    if (capUi.expanded.has(key)) card.classList.add('expanded');
+    main.addEventListener('click', () => toggleCapCard(card, main, tools, key));
+    return card;
+  }
+
+  function createMcpCard(view, index) {
+    const key = `mcp:${view.name}`;
+    const card = el('article', 'cap-card');
+    card.style.animationDelay = `${Math.min(index * 28 + 120, 400)}ms`;
+    const palette = CAP_PALETTES[(index + 1) % CAP_PALETTES.length];
+    card.style.setProperty('--cap-c1', palette[0]);
+    card.style.setProperty('--cap-c2', palette[1]);
+
+    const main = el('button', 'cap-card-main');
+    main.type = 'button';
+    main.setAttribute('aria-expanded', String(capUi.expanded.has(key)));
+    main.append(el('span', 'cap-glyph', view.glyph || view.name.slice(0, 1).toUpperCase()));
+    const head = el('span', 'cap-card-head');
+    const nameRow = el('span', 'cap-name-row');
+    nameRow.append(el('span', 'cap-name', view.displayName), el('span', 'cap-badge cap-badge-mcp', 'MCP'));
+    head.append(nameRow);
+    if (view.tagline) head.append(el('p', 'cap-tagline', view.tagline));
+    main.append(head, capChevron());
+    card.append(main);
+
+    const status = capStatusView(view.probe);
+    const meta = el('div', 'cap-meta');
+    const statusNode = el('span', `cap-status ${status.cls}`, '');
+    statusNode.append(el('span', 'cap-status-dot'), document.createTextNode(status.text));
+    statusNode.title = status.title;
+    meta.append(
+      statusNode,
+      el('span', 'cap-meta-sep'),
+      el('span', null, view.transport === 'http' ? 'HTTP 插件' : '本地进程'),
+    );
+    card.append(meta);
+
+    const target = el('div', 'cap-target', capCompactTarget(view.target, view.transport));
+    target.title = view.target;
+    card.append(target);
+
+    if (view.examples && view.examples.length) {
+      const examples = el('div', 'cap-examples');
+      for (const prompt of view.examples) examples.append(createCapExample(prompt));
+      card.append(examples);
+    }
+
+    if (view.probe && view.probe.status === 'error' && view.probe.error) {
+      card.append(el('div', 'cap-error', view.probe.error));
+    }
+
+    const tools = el('div', 'cap-tools');
+    tools.hidden = !capUi.expanded.has(key);
+    const probeTools = view.probe && view.probe.status === 'ok' ? view.probe.tools : [];
+    for (const tool of probeTools) {
+      const chip = el('span', 'cap-tool', tool.name);
+      if (tool.description) chip.title = tool.description;
+      tools.append(chip);
+    }
+    card.append(tools);
+    if (capUi.expanded.has(key)) card.classList.add('expanded');
+    main.addEventListener('click', () => toggleCapCard(card, main, tools, key));
+    return card;
+  }
+
+  function renderCapSkeleton() {
+    const list = $('cap-list');
+    if (!list) return;
+    list.replaceChildren();
+    for (let i = 0; i < 4; i += 1) list.append(el('div', i % 2 ? 'cap-skeleton short' : 'cap-skeleton'));
+  }
+
+  function renderCapError(message) {
+    const list = $('cap-list');
+    if (!list) return;
+    list.replaceChildren();
+    const empty = el('div', 'cap-empty', '');
+    empty.append(document.createTextNode(`能力清单加载失败：${message || '网关未响应'}`));
+    const retry = el('button', 'cap-refresh-btn', '重试');
+    retry.type = 'button';
+    retry.style.marginTop = '10px';
+    retry.addEventListener('click', () => { capUi.loaded = false; onCapabilitiesShow(); });
+    empty.append(el('br'), retry);
+    list.append(empty);
+  }
+
+  function renderCapabilities() {
+    const list = $('cap-list');
+    if (!list || !capUi.data) return;
+    const data = capUi.data;
+    list.replaceChildren();
+
+    const builtinGroup = el('section', 'cap-group');
+    const builtinTitle = el('div', 'cap-group-title', '');
+    builtinTitle.append(document.createTextNode('内置能力'), el('span', 'cap-group-count', String(data.builtin.length)));
+    builtinGroup.append(builtinTitle);
+    data.builtin.forEach((item, index) => builtinGroup.append(createBuiltinCard(item, index)));
+    list.append(builtinGroup);
+
+    const mcpGroup = el('section', 'cap-group');
+    const mcpTitle = el('div', 'cap-group-title', '');
+    mcpTitle.append(document.createTextNode('插件 · MCP'), el('span', 'cap-group-count', String(data.mcp.length)));
+    mcpGroup.append(mcpTitle);
+    if (data.mcp.length === 0) {
+      mcpGroup.append(el('div', 'cap-empty', '还没有接入外部插件。在配置文件的 mcpServers 中声明后，新会话会自动挂载并出现在这里。'));
+    } else {
+      data.mcp.forEach((view, index) => mcpGroup.append(createMcpCard(view, index)));
+    }
+    list.append(mcpGroup);
+  }
+
+  function updateCapRefreshButton() {
+    const button = $('cap-refresh-btn');
+    if (!button) return;
+    button.classList.toggle('busy', capUi.probing);
+    button.disabled = capUi.probing;
+  }
+
+  async function capRunProbe() {
+    if (capUi.probing || !capUi.data) return;
+    capUi.probing = true;
+    for (const view of capUi.data.mcp) view.probe = { status: 'probing' };
+    updateCapRefreshButton();
+    renderCapabilities();
+    try {
+      capUi.data = await request('capabilities.probe');
+    } catch (error) {
+      toast(`插件检测失败：${error && error.message ? error.message : error}`);
+    } finally {
+      capUi.probing = false;
+      updateCapRefreshButton();
+      renderCapabilities();
+    }
+  }
+
+  async function onCapabilitiesShow() {
+    if (capUi.loaded || capUi.loading) return;
+    capUi.loading = true;
+    renderCapSkeleton();
+    try {
+      capUi.data = await request('capabilities.status');
+      capUi.loaded = true;
+      renderCapabilities();
+      await capRunProbe();
+    } catch (error) {
+      renderCapError(error && error.message ? error.message : String(error));
+    } finally {
+      capUi.loading = false;
+    }
+  }
+
+  $('cap-refresh-btn').addEventListener('click', () => {
+    if (!capUi.loaded) { onCapabilitiesShow(); return; }
+    capRunProbe();
+  });
+
   $('tab-sessions').addEventListener('click', () => setSidebarTab('sessions'));
   $('tab-knowledge').addEventListener('click', () => setSidebarTab('knowledge'));
   $('tab-files').addEventListener('click', () => setSidebarTab('files'));
+  $('tab-capabilities').addEventListener('click', () => setSidebarTab('capabilities'));
   $('kb-reindex-btn').addEventListener('click', () => { void reindexKnowledge(false); });
   $('kb-distill-all-btn').addEventListener('click', () => { void distillAllSessions(); });
   $('kb-health-btn').addEventListener('click', () => { void runKnowledgeHealth(false); });

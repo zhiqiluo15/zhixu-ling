@@ -6,7 +6,7 @@ import test from 'node:test'
 import { JSDOM } from 'jsdom'
 import WebSocket from 'ws'
 import { beijingDate } from '../src/usage.ts'
-import { startGateway, TestClient, type TestEnv } from './helpers.ts'
+import { startGateway, TestClient, fakeMcpServerDeclaration, type TestEnv } from './helpers.ts'
 
 function fetchPage(port: number): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -1732,6 +1732,72 @@ test('turn dots jump between Q&A turns and follow the scrolled-to turn', async (
     transcript.dispatchEvent(new window.Event('scroll'))
     assert.equal(dots()[2].classList.contains('active'), true, 'scrollspy highlights the turn in view')
     assert.equal(dots()[1].classList.contains('active'), false)
+  } finally {
+    page.close()
+    await env.cleanup()
+  }
+})
+
+test('能力中心标签：渲染 7 个内置包、探测 MCP 状态，示例点击填入输入框', async () => {
+  const env = await startGateway({
+    mcpServers: [fakeMcpServerDeclaration({ env: [{ name: 'X_TOKEN', value: 'zz-cap-secret' }] })],
+  })
+  const page = await openPage(env)
+  const { window } = page
+  try {
+    await waitFor(() => byId(window, 'conn-dot').classList.contains('online'), 'gateway websocket connected')
+
+    const tab = byId<HTMLButtonElement>(window, 'tab-capabilities')
+    assert.equal(tab.textContent?.includes('能力'), true)
+    tab.click()
+    assert.equal(byId(window, 'pane-capabilities').hidden, false, 'capability pane shown')
+
+    await waitFor(
+      () => window.document.querySelectorAll('#cap-list .cap-card').length >= 8,
+      '7 builtin cards + 1 mcp card rendered',
+    )
+    const groups = window.document.querySelectorAll('#cap-list .cap-group')
+    assert.equal(groups.length, 2, 'builtin and mcp groups')
+    assert.equal(groups[0].querySelectorAll('.cap-card').length, 7, 'seven builtin capabilities')
+    assert.match(groups[0].textContent || '', /联网查阅/)
+    assert.match(groups[0].textContent || '', /本机小模型/)
+
+    // 点击示例提示词：填入 composer 但不自动发送。
+    const firstExample = window.document.querySelector<HTMLButtonElement>('#cap-list .cap-example')
+    assert.ok(firstExample, 'example chip present')
+    const expectedPrompt = firstExample.querySelector('.cap-example-text')?.textContent || ''
+    assert.ok(expectedPrompt.length > 8)
+    firstExample.click()
+    assert.equal(byId<HTMLTextAreaElement>(window, 'prompt-input').value, expectedPrompt)
+
+    // MCP 卡片自动探测假 server，展示真实工具数（探测返回后列表会重渲染，始终重新查询节点）。
+    await waitFor(() => {
+      const card = [...window.document.querySelectorAll<HTMLElement>('#cap-list .cap-card')]
+        .find(item => /智觉/.test(item.textContent || ''))
+      return card ?? null
+    }, 'zhijue mcp card')
+    const okStatus = await waitFor(() => {
+      const card = [...window.document.querySelectorAll<HTMLElement>('#cap-list .cap-card')]
+        .find(item => /智觉/.test(item.textContent || ''))
+      const node = card?.querySelector<HTMLElement>('.cap-status.ok')
+      return node && /连接正常 · 2 个工具/.test(node.textContent || '') ? node : null
+    }, 'mcp probe ok status', 20000)
+    assert.ok(okStatus)
+    const mcpCard = okStatus.closest<HTMLElement>('.cap-card')
+    assert.ok(mcpCard)
+    assert.ok(!(byId(window, 'pane-capabilities').textContent || '').includes('zz-cap-secret'), 'env 值不渲染到界面')
+
+    // 展开卡片显示探测到的工具名。
+    mcpCard.querySelector<HTMLButtonElement>('.cap-card-main')?.click()
+    await waitFor(() => mcpCard.querySelectorAll('.cap-tool').length === 2, 'two tool chips after expand')
+    const toolNames = [...mcpCard.querySelectorAll('.cap-tool')].map(node => node.textContent)
+    assert.deepEqual(toolNames, ['zhijue_validate', 'zhijue_render'])
+
+    // 刷新按钮在探测结束后恢复可点。
+    await waitFor(
+      () => !byId<HTMLButtonElement>(window, 'cap-refresh-btn').disabled,
+      'refresh button re-enabled after probe',
+    )
   } finally {
     page.close()
     await env.cleanup()

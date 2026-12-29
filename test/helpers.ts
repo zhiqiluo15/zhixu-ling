@@ -6,8 +6,48 @@ import { loadConfig, ROOT, type GatewayConfig } from '../src/config.ts'
 import { loadFeatures } from '../src/features.ts'
 import type { NormalizedEvent, ServerMessage } from '../src/protocol.ts'
 import { createGateway, type Gateway, type GatewayDeps } from '../src/server.ts'
+import type { McpServerDeclaration } from '../src/mcp.ts'
 
 export const FAKE_ACP_BIN = resolve(ROOT, 'support', 'fake-acp.mjs')
+
+/**
+ * 最小 MCP stdio JSON-RPC 夹具（node -e 内联脚本，无额外文件）：
+ * 响应 initialize 与 tools/list，返回 zhijue_validate/zhijue_render 两个工具。
+ * 注意模板里的 \\n 会成为子进程脚本源码中的换行转义。
+ */
+export const FAKE_MCP_SERVER_SCRIPT = `
+let mcpBuffer = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', chunk => {
+  mcpBuffer += chunk;
+  let newline = mcpBuffer.indexOf('\\n');
+  while (newline >= 0) {
+    const line = mcpBuffer.slice(0, newline);
+    mcpBuffer = mcpBuffer.slice(newline + 1);
+    newline = mcpBuffer.indexOf('\\n');
+    if (!line.trim()) continue;
+    const msg = JSON.parse(line);
+    if (msg.id === 1) {
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { protocolVersion: '2025-06-18', capabilities: {}, serverInfo: { name: 'fake-mcp', version: '1' } } }) + '\\n');
+    } else if (msg.id === 2) {
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: 2, result: { tools: [
+        { name: 'zhijue_validate', description: 'validate a zhijue project' },
+        { name: 'zhijue_render', description: 'render a zhijue video' },
+      ] } }) + '\\n');
+    }
+  }
+});
+`
+
+export function fakeMcpServerDeclaration(overrides: Record<string, unknown> = {}): McpServerDeclaration {
+  const declaration: McpServerDeclaration = {
+    name: 'zhijue',
+    command: process.execPath,
+    args: ['-e', FAKE_MCP_SERVER_SCRIPT],
+    env: [],
+  }
+  return { ...declaration, ...overrides } as McpServerDeclaration
+}
 
 export interface TestEnv {
   dir: string
@@ -45,6 +85,11 @@ export async function startGateway(
   const { upstreamEnv: extraUpstreamEnv, ...restOverrides } = overrides
   if (restOverrides.dshHome) seedZhixuProfile(restOverrides.dshHome)
   const features = await loadFeatures()
+  // mcpServers 只从配置文件读取（loadConfig 不走 overrides）；测试传入时落一份最小 config.json。
+  const configPath = join(dir, restOverrides.mcpServers ? 'test-config.json' : 'absent-config.json')
+  if (restOverrides.mcpServers) {
+    writeFileSync(configPath, JSON.stringify({ mcpServers: restOverrides.mcpServers }), 'utf8')
+  }
   const config = loadConfig(
     {
       host: '127.0.0.1',
@@ -65,7 +110,7 @@ export async function startGateway(
       },
       ...restOverrides,
     },
-    join(dir, 'absent-config.json'),
+    configPath,
     features,
   )
   const gateway = await createGateway(config, undefined, {

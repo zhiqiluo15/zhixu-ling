@@ -114,6 +114,8 @@ export type ClientMessage =
   | { type: 'knowledge.distillAll'; reqId?: string; force?: boolean }
   | { type: 'knowledge.distillStatus'; reqId?: string }
   | { type: 'knowledge.health'; reqId?: string; apply?: boolean }
+  | { type: 'capabilities.status'; reqId?: string }
+  | { type: 'capabilities.probe'; reqId?: string }
   | {
       type: 'knowledge.configure'
       reqId?: string

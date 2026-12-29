@@ -1,0 +1,162 @@
+/**
+ * MCP server 本机只读探测（D51）：用最小 JSON-RPC over stdio 完成
+ * initialize → notifications/initialized → tools/list，拿到真实工具清单后立即结束进程。
+ *
+ * 不依赖 MCP SDK：智灵网关本身只通过 ACP 接触底座，不为探测引入额外依赖。
+ * 探测只证明「此刻能握手且工具可枚举」，不代表工具业务调用一定成功。
+ */
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import type { McpServerDeclaration } from './mcp.ts'
+import type { McpProbeState, McpProbeTool } from './capabilities.ts'
+
+const PROBE_TIMEOUT_MS = 8000
+const MAX_TOOLS = 100
+const MAX_DESCRIPTION_CHARS = 300
+const STDERR_TAIL_CHARS = 800
+
+interface JsonRpcMessage {
+  jsonrpc?: string
+  id?: number | string
+  method?: string
+  result?: unknown
+  error?: { message?: unknown }
+}
+
+export async function probeMcpServer(server: McpServerDeclaration): Promise<McpProbeState> {
+  if (!('command' in server)) {
+    return { status: 'unsupported', reason: 'HTTP 插件暂不支持本机探测，配置已随会话加载' }
+  }
+  const stdio = server
+
+  const startedAt = Date.now()
+  return await new Promise<McpProbeState>(resolve => {
+    let settled = false
+    let child: ChildProcessWithoutNullStreams | null = null
+    let buffer = ''
+    let stderrTail = ''
+    const tools: McpProbeTool[] = []
+
+    const duration = (): number => Date.now() - startedAt
+
+    const finish = (state: McpProbeState): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      try { child?.kill() } catch { /* 进程可能已退出 */ }
+      resolve(state)
+    }
+
+    const timer = setTimeout(() => {
+      finish({ status: 'error', error: '探测超时：8 秒内未完成 MCP 握手', durationMs: duration() })
+    }, PROBE_TIMEOUT_MS)
+
+    const send = (message: Record<string, unknown>): void => {
+      try { child?.stdin.write(`${JSON.stringify(message)}\n`) } catch { /* 退出中的管道由 exit 收口 */ }
+    }
+
+    const handleLine = (line: string): void => {
+      const trimmed = line.trim()
+      if (!trimmed) return
+      let message: JsonRpcMessage
+      try {
+        message = JSON.parse(trimmed) as JsonRpcMessage
+      } catch {
+        return // 非 JSON 日志行不影响协议
+      }
+
+      if (message.id === 1 && message.result !== undefined) {
+        send({ jsonrpc: '2.0', method: 'notifications/initialized' })
+        send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
+        return
+      }
+
+      if (message.id === 2) {
+        if (message.error) {
+          finish({ status: 'error', error: `tools/list 被拒绝：${String(message.error.message ?? '未知错误')}`, durationMs: duration() })
+          return
+        }
+        const list = (message.result as { tools?: unknown } | null)?.tools
+        if (Array.isArray(list)) {
+          for (const item of list.slice(0, MAX_TOOLS)) {
+            const tool = item as { name?: unknown; description?: unknown } | null
+            if (tool && typeof tool.name === 'string') {
+              tools.push({
+                name: tool.name,
+                ...(typeof tool.description === 'string'
+                  ? { description: tool.description.slice(0, MAX_DESCRIPTION_CHARS) }
+                  : {}),
+              })
+            }
+          }
+        }
+        finish({ status: 'ok', toolCount: tools.length, tools, durationMs: duration() })
+      }
+    }
+
+    try {
+      child = spawn(stdio.command, [...stdio.args], {
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+        env: {
+          ...process.env,
+          ...Object.fromEntries(stdio.env.map(entry => [entry.name, entry.value])),
+        },
+      })
+    } catch (error) {
+      finish({ status: 'error', error: `启动失败：${spawnErrorMessage(error)}`, durationMs: duration() })
+      return
+    }
+
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data', (chunk: string) => {
+      buffer += chunk
+      let newline = buffer.indexOf('\n')
+      while (newline >= 0) {
+        handleLine(buffer.slice(0, newline))
+        buffer = buffer.slice(newline + 1)
+        newline = buffer.indexOf('\n')
+      }
+    })
+
+    child.stderr.setEncoding('utf8')
+    child.stderr.on('data', (chunk: string) => {
+      stderrTail = `${stderrTail}${chunk}`.slice(-STDERR_TAIL_CHARS)
+    })
+
+    child.on('error', error => {
+      finish({ status: 'error', error: `启动失败：${spawnErrorMessage(error)}`, durationMs: duration() })
+    })
+
+    child.on('exit', (code, signal) => {
+      if (settled) return
+      const detail = stderrFirstLine(stderrTail)
+      finish({
+        status: 'error',
+        error: `插件进程在握手前退出（code=${code ?? 'null'} signal=${signal ?? 'null'}）${detail ? `：${detail}` : ''}`,
+        durationMs: duration(),
+      })
+    })
+
+    send({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'zhixu-ling-capability-center', version: '1' },
+      },
+    })
+  })
+}
+
+function spawnErrorMessage(error: unknown): string {
+  const code = (error as NodeJS.ErrnoException | null)?.code
+  if (code === 'ENOENT') return 'command 路径不存在或对应运行时缺失'
+  return error instanceof Error ? error.message : String(error)
+}
+
+function stderrFirstLine(tail: string): string {
+  const line = tail.split(/\r?\n/).map(item => item.trim()).find(Boolean)
+  return line ? line.slice(0, 200) : ''
+}

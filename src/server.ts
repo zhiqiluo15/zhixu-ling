@@ -54,6 +54,8 @@ import {
   type KnowledgeHealthOptions,
   type KnowledgeHealthReport,
 } from './knowledge-health.ts'
+import { buildCapabilitiesStatus, type McpProbeState } from './capabilities.ts'
+import { probeMcpServer } from './mcp-probe.ts'
 
 export interface GatewayDeps {
   pickDirectory?: (initialPath?: string) => Promise<string | null>
@@ -617,6 +619,26 @@ export async function createGateway(
     })
   })
 
+  // 能力中心的 MCP 探测缓存：按 server 名保存最近一次握手结果；inflight 去重并发探测。
+  const mcpProbeCache = new Map<string, McpProbeState>()
+  const mcpProbeInflight = new Map<string, Promise<McpProbeState>>()
+
+  async function refreshMcpProbes(): Promise<void> {
+    await Promise.all(config.mcpServers.map(server => {
+      const running = mcpProbeInflight.get(server.name)
+      if (running) return running
+      mcpProbeCache.set(server.name, { status: 'probing' })
+      const job = probeMcpServer(server)
+        .then(state => {
+          mcpProbeCache.set(server.name, state)
+          return state
+        })
+        .finally(() => { mcpProbeInflight.delete(server.name) })
+      mcpProbeInflight.set(server.name, job)
+      return job
+    }))
+  }
+
   async function handleMessage(client: ClientState, msg: ClientMessage): Promise<void> {
     const reqId = typeof msg.reqId === 'string' ? msg.reqId : null
     try {
@@ -854,6 +876,25 @@ export async function createGateway(
             void knowledge.backfillEmbeddings()
           }
           sendTo(client, { type: 'result', reqId, ok: true, data: report })
+          return
+        }
+        case 'capabilities.status': {
+          sendTo(client, {
+            type: 'result',
+            reqId,
+            ok: true,
+            data: buildCapabilitiesStatus(config.mcpServers, mcpProbeCache),
+          })
+          return
+        }
+        case 'capabilities.probe': {
+          await refreshMcpProbes()
+          sendTo(client, {
+            type: 'result',
+            reqId,
+            ok: true,
+            data: buildCapabilitiesStatus(config.mcpServers, mcpProbeCache),
+          })
           return
         }
         case 'knowledge.configure': {
