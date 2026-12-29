@@ -3288,6 +3288,10 @@
           a.target = '_blank';
           a.rel = 'noreferrer noopener';
           frag.append(a);
+        } else if (link) {
+          const staticLink = el('span', 'md-link-text');
+          staticLink.append(inlineMarkdown(link[1]));
+          frag.append(staticLink);
         } else {
           frag.append(document.createTextNode(token));
         }

@@ -55,7 +55,7 @@ import {
   type KnowledgeHealthReport,
 } from './knowledge-health.ts'
 import { buildCapabilitiesStatus, scanSkillCatalog, BUILTIN_CAPABILITIES, MCP_SERVER_CATALOG, type McpProbeState } from './capabilities.ts'
-import { probeMcpServer, callMcpReadOnlyTool } from './mcp-probe.ts'
+import { probeMcpServer, callMcpReadOnlyTool, toProductGuideText } from './mcp-probe.ts'
 
 export interface GatewayDeps {
   pickDirectory?: (initialPath?: string) => Promise<string | null>
@@ -949,7 +949,8 @@ export async function createGateway(
           if (!decl) throw new ShellError('bad_request', `未找到 MCP 插件：${serverName || '(空)'}`)
           const guideTool = MCP_SERVER_CATALOG[decl.name]?.guideTool
           if (!guideTool) throw new ShellError('bad_request', `插件 ${decl.name} 未登记只读说明书工具`)
-          const text = await callMcpReadOnlyTool(decl, guideTool, {})
+          const rawText = await callMcpReadOnlyTool(decl, guideTool, {})
+          const text = toProductGuideText(rawText)
           sendTo(client, { type: 'result', reqId, ok: true, data: { server: decl.name, tool: guideTool, text } })
           return
         }

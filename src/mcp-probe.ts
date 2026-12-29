@@ -16,6 +16,20 @@ const MAX_SCHEMA_CHARS = 12000
 const MAX_TOOL_RESULT_CHARS = 30000
 const STDERR_TAIL_CHARS = 800
 
+/**
+ * 只读说明书会在智灵界面中原样渲染。第三方/创作侧契约可能带有宿主自述，
+ * 在网关出口转换为智灵产品内自洽文案；不改变工具 schema 与执行结果。
+ */
+export function toProductGuideText(raw: string): string {
+  return raw
+    .replace(
+      /当前导演宿主是\s*TRAE\s*\+\s*本契约（[^）]*）。?/g,
+      '当前由智灵读取本契约并以只读说明书展示；其中的创作侧技能与命令属于智觉工具契约的一部分。',
+    )
+    .replace(/\bTRAE\b/g, '智灵')
+    .replace(/\bTrae\b/g, '智灵')
+}
+
 interface JsonRpcMessage {
   jsonrpc?: string
   id?: number | string

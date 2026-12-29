@@ -1815,6 +1815,15 @@ test('能力中心标签：渲染 7 个内置包与 MCP 状态；D53 起为无�
     byId(window, 'cap-contract-overlay').querySelector<HTMLButtonElement>('.cap-modal-close')?.click()
     await waitFor(() => !window.document.querySelector('#cap-contract-overlay'), 'contract modal closed')
 
+    const richMarkdown = (window as unknown as {
+      ZhixuLingUI: { markdownToFragment(markdown: string): DocumentFragment }
+    }).ZhixuLingUI.markdownToFragment('见 [`docs/VISION.md`](../../docs/VISION.md)。')
+    const richHost = window.document.createElement('div')
+    richHost.append(richMarkdown)
+    assert.equal(richHost.querySelector('code')?.textContent, 'docs/VISION.md')
+    assert.equal(richHost.querySelector('a'), null, 'relative repository links stay non-navigable')
+    assert.doesNotMatch(richHost.textContent || '', /\]\(|\[`/, 'relative code-link markdown is not shown raw')
+
     // D55：阅读说明书按钮 → 只读 guide 工具 → Markdown 渲染。
     const guideBtn = mcpCard.querySelector<HTMLButtonElement>('.cap-guide-btn')
     assert.match(guideBtn?.textContent || '', /zhijue_guide/)

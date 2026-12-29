@@ -165,6 +165,8 @@ test('WS capabilities.toolContract/toolGuide：内置静态契约、MCP schema �
     assert.equal(guide.ok, true)
     assert.equal(guide.data.tool, 'zhijue_guide')
     assert.match(guide.data.text, /FAKE_GUIDE_CONTENT/)
+    assert.doesNotMatch(guide.data.text, /TRAE|Trae/)
+    assert.match(guide.data.text, /当前由智灵读取本契约/)
 
     const badGuideServer = await client.request('capabilities.toolGuide', { server: 'not-configured' })
     assert.equal(badGuideServer.ok, false)
