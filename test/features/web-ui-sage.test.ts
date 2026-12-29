@@ -145,7 +145,7 @@ test('web UI 智者 tab: pure chat -> compile button produces final prompt card 
   }
 })
 
-test('D52 能力卡「找智者打磨」带能力上下文进入智者并自动发出第一条澄清', async () => {
+test('D52/D53 能力卡「在智者中讨论」只填入元上下文草稿（不自动发送），用户手动发送后链路打通', async () => {
   const chatBodies: Array<{ messages?: Array<{ role: string; content: string }> }> = []
   const sageFetch = (async (_input: string | URL | Request, init?: RequestInit) => {
     chatBodies.push(JSON.parse(String(init?.body ?? '{}')) as { messages?: Array<{ role: string; content: string }> })
@@ -165,7 +165,6 @@ test('D52 能力卡「找智者打磨」带能力上下文进入智者并自动�
 
     byId<HTMLButtonElement>(window, 'tab-capabilities').click()
     await waitFor(() => window.document.querySelectorAll('#cap-list .cap-card').length >= 8, 'capability cards rendered')
-    // 等 MCP 自动探测结束、列表稳定，避免点击到探测重渲染前的旧节点。
     await waitFor(
       () => [...window.document.querySelectorAll<HTMLElement>('#cap-list .cap-status.ok')]
         .some(node => /连接正常 · 2 个工具/.test(node.textContent || '')),
@@ -173,25 +172,33 @@ test('D52 能力卡「找智者打磨」带能力上下文进入智者并自动�
     )
 
     const sageActions = window.document.querySelectorAll<HTMLButtonElement>('#cap-list .cap-sage-btn')
-    assert.equal(sageActions.length, 8, 'seven builtin + one mcp handoff action')
-    sageActions[7].click() // 第 8 张 = 智觉 MCP 卡
+    assert.equal(sageActions.length, 8, 'one discussion action per card')
+    sageActions[7].click() // 智觉 MCP 卡
 
+    // 自动切到智者面板，会话被本地建立，但只填草稿、不自动发送。
     await waitFor(() => byId(window, 'pane-sage').hidden === false, 'switched to sage pane')
+    const sageInput = byId<HTMLTextAreaElement>(window, 'sage-input')
     await waitFor(
-      () => /我想用「智觉 · 视频生产」/.test(byId(window, 'sage-messages').textContent || ''),
-      'seed user message rendered in sage chat',
+      () => /【能力上下文】智觉 · 视频生产（mcp:zhijue）/.test(sageInput.value)
+        && /zhijue_validate/.test(sageInput.value)
+        && /我的目标：\s*$/.test(sageInput.value),
+      'metadata draft placed in sage input with trailing goal slot',
     )
+    assert.equal(chatBodies.length, 0, 'draft must not be auto-sent to the local model')
+    assert.ok(!(byId(window, 'sage-messages').textContent || '').includes('【能力上下文】'), 'draft is not rendered as a sent bubble')
+
+    // 用户补充意图并手动发送：草稿作为第一条消息进入既有 sage 链路，能力清单注入 system。
+    sageInput.value = `${sageInput.value}做一条 30 秒讲解片`
+    byId<HTMLButtonElement>(window, 'sage-send').click()
+    await waitFor(() => chatBodies.length >= 1, 'manual send reaches injected ollama fetch')
     await waitFor(
       () => (byId(window, 'sage-messages').textContent || '').includes('先确认目标产物'),
-      'sage first clarification reply rendered',
+      'sage clarification reply rendered',
     )
-
-    await waitFor(() => chatBodies.length >= 1, 'sage.send reached the injected ollama fetch')
     const messages = chatBodies[0].messages ?? []
-    assert.equal(messages[0]?.role, 'system')
-    assert.equal(messages[1]?.role, 'system')
+    assert.match(messages[0]?.content || '', /你是「智者」/)
     assert.match(messages[1]?.content || '', /zhijue_validate/, 'capability brief carries mcp tools')
-    assert.match(messages[messages.length - 1]?.content || '', /智觉 · 视频生产/, 'last message is the handoff seed')
+    assert.match(messages[messages.length - 1]?.content || '', /【能力上下文】[\s\S]*做一条 30 秒讲解片/, 'edited draft sent as user message')
   } finally {
     page.close()
     await env.cleanup()

@@ -29,7 +29,6 @@ test('能力目录：7 个内置包与智序能力注册表 id 一一对齐，�
     assert.ok(item.name.trim().length > 0, `${item.id} 缺少名称`)
     assert.ok(item.tagline.length >= 8 && item.tagline.length <= 80, `${item.id} 一句话说明长度异常`)
     assert.ok(item.tools.length >= 1, `${item.id} 至少登记一个工具`)
-    assert.ok(item.examples.length >= 1, `${item.id} 至少给一条可点示例`)
     assert.ok(['low', 'medium', 'high'].includes(item.risk), `${item.id} 风险等级非法`)
     assert.ok(!ids.has(item.id), `能力 id 重复：${item.id}`)
     ids.add(item.id)
@@ -48,7 +47,7 @@ test('MCP 视图：stdio/http 目标映射正确，且 env/headers 的值不下�
   assert.match(view.target, /node\.exe.*mcp-server\.mjs/)
   assert.equal(view.displayName, '智觉 · 视频生产')
   assert.equal(view.glyph, '觉')
-  assert.ok(view.examples.length >= 1)
+  assert.deepEqual(view.tools, ['zhijue_guide', 'zhijue_validate', 'zhijue_preview', 'zhijue_render', 'zhijue_job'])
   assert.ok(!JSON.stringify(view).includes('super-secret-value'), 'env 值不得进入前端视图')
 
   const http: McpServerDeclaration = {

@@ -56,8 +56,8 @@
   let finalPrompt = null;
   let finalCardDismissed = false;
   let view = 'idle'; // 'idle' | 'chat' | 'history' | 'history-detail'
-  // 能力标签「找智者打磨」带入的开场需求；模型未就绪时暂存，startChat 成功后自动发出。
-  let pendingSeed = null;
+  // 能力中心「在智者中讨论」带入的元上下文草稿；模型未就绪时暂存，startChat 成功后填入输入框（不自动发送）。
+  let pendingDraft = null;
 
   // ---------- DOM ----------
 
@@ -161,25 +161,32 @@
     onShow() { void refreshStatus(true); },
   });
 
-  // 能力标签 → 智者交接：带能力上下文切到智者并自动发出第一条澄清消息。
-  ui.registerSageHandoff?.(async seed => {
-    const text = String(seed || '').trim();
-    if (!text) return { ok: false, reason: 'empty_seed' };
+  // 能力中心 → 智者的元层交接：只把「能力本体 + 工具契约」草稿放进智者输入框，
+  // 不预设任务、不替用户发送；若智者会话尚未建立，先本地建会话（sage.start 不调用模型）。
+  ui.registerSageHandoff?.(async draft => {
+    const text = String(draft || '').trim();
+    if (!text) return { ok: false, reason: 'empty_draft' };
     document.getElementById('tab-sage')?.click();
     if (!statusLoaded) {
       try { await refreshStatus(true); } catch { /* 状态读取失败走 available=false 降级 */ }
     }
     if (!available) {
-      pendingSeed = text;
-      toast('智者本机模型未就绪：需求已暂存，启动模型并打开智者开关后自动开场');
-      return { ok: true, started: false, available: false };
+      pendingDraft = text;
+      toast('智者本机模型未就绪：能力上下文已暂存，启动模型并打开智者开关后填入');
+      return { ok: true, drafted: false, available: false };
     }
-    // 每次能力交接都开一条干净的澄清会话，避免串到旧话题；历史仍可在「历史」里查看。
-    resetToIdle();
-    pendingSeed = text;
-    toggle.checked = true;
-    await startChat();
-    return { ok: true, started: !!activeId, available: true };
+    if (!activeId) {
+      resetToIdle();
+      pendingDraft = text; // startChat 成功分支负责填入输入框（不发送）
+      toggle.checked = true;
+      await startChat();
+      return { ok: true, drafted: !!activeId, started: !!activeId, sent: false };
+    }
+    // 已有澄清会话：追加为可编辑草稿并聚焦，保留用户已输入的内容，发送权在用户。
+    input.value = input.value.trim() ? `${input.value.replace(/\s+$/, '')}\n\n${text}` : text;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    return { ok: true, drafted: true, started: true, sent: false };
   });
 
   // ---------- 渲染 ----------
@@ -324,11 +331,13 @@
       input.value = '';
       render();
       input.focus();
-      if (pendingSeed) {
-        const seed = pendingSeed;
-        pendingSeed = null;
-        input.value = seed;
-        void sendMessage();
+      if (pendingDraft) {
+        // 能力中心交接：只填草稿，由用户补充意图后自行发送（D53 去引导化）。
+        const draft = pendingDraft;
+        pendingDraft = null;
+        input.value = draft;
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
       }
     } catch (error) {
       starting = false;

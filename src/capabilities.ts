@@ -1,10 +1,11 @@
 /**
- * 能力中心目录与视图模型（D51）。
+ * 能力中心目录与视图模型（D51；D53 起定位为「元层注册表」）。
  *
- * 这里是智灵左侧「能力」标签的唯一产品文案源：内置能力包的 id/工具名与
- * 智序 `zhixu/capabilities` 注册表保持一致（由 test/capabilities.test.ts 做漂移守卫），
- * 面向用户的名称、一句话说明与示例提示词在本文件维护。MCP server 只产出脱敏视图：
- * env/headers 的值永远不进入下发给前端的对象。
+ * 这里是智灵左侧「能力」标签的唯一产品文案源：只维护能力的 id/本体定义/
+ * 工具名/权限等**元信息**，以及智序 `zhixu/capabilities` 注册表的一致性
+ * （由 test/capabilities.test.ts 做漂移守卫）。**不内置场景示例/话术**——
+ * 探索与具体用法留给用户和对话（D53 产品原则：元信息优先，预设引导降级）。
+ * MCP server 只产出脱敏视图：env/headers 的值永远不进入下发给前端的对象。
  */
 import type { McpServerDeclaration } from './mcp.ts'
 
@@ -20,8 +21,6 @@ export interface BuiltinCapabilityCatalogEntry {
   /** 模型实际可调用的工具名，用于卡片展开的技术明细。 */
   tools: readonly string[]
   risk: CapabilityRisk
-  /** 点击后填入输入框的示例提示词。 */
-  examples: readonly string[]
 }
 
 export const BUILTIN_CAPABILITIES: readonly BuiltinCapabilityCatalogEntry[] = [
@@ -32,7 +31,6 @@ export const BUILTIN_CAPABILITIES: readonly BuiltinCapabilityCatalogEntry[] = [
     tagline: '抓取并阅读公开网页正文，查文档、URL 资料与在线说明。',
     tools: ['web_fetch'],
     risk: 'medium',
-    examples: ['帮我查一下某个技术主题的官方文档，并总结要点与来源链接'],
   },
   {
     id: 'skills',
@@ -41,7 +39,6 @@ export const BUILTIN_CAPABILITIES: readonly BuiltinCapabilityCatalogEntry[] = [
     tagline: '按需加载项目与用户技能目录里的专项工作流与操作手册。',
     tools: ['skill'],
     risk: 'low',
-    examples: ['看看当前有哪些可用技能，加载合适的技能后按它的流程完成任务'],
   },
   {
     id: 'browser',
@@ -54,7 +51,6 @@ export const BUILTIN_CAPABILITIES: readonly BuiltinCapabilityCatalogEntry[] = [
       'browser_download', 'browser_upload', 'browser_dialog', 'browser_close',
     ],
     risk: 'high',
-    examples: ['打开一个网页并截图，再把页面里的关键信息提取成表格'],
   },
   {
     id: 'subagents',
@@ -63,7 +59,6 @@ export const BUILTIN_CAPABILITIES: readonly BuiltinCapabilityCatalogEntry[] = [
     tagline: '把相互独立的子任务委派给并行子代理，主线程汇总结果。',
     tools: ['subagent'],
     risk: 'high',
-    examples: ['并行调研这三个候选方案的优劣，最后汇总成一张对比表'],
   },
   {
     id: 'repo-survey',
@@ -72,7 +67,6 @@ export const BUILTIN_CAPABILITIES: readonly BuiltinCapabilityCatalogEntry[] = [
     tagline: '一次统计项目规模：文件数、代码行、语言分布、测试与最近提交。',
     tools: ['repo_survey'],
     risk: 'low',
-    examples: ['统计当前工作区项目的规模、语言分布和最近提交情况'],
   },
   {
     id: 'everything',
@@ -81,7 +75,6 @@ export const BUILTIN_CAPABILITIES: readonly BuiltinCapabilityCatalogEntry[] = [
     tagline: '按文件名跨盘快速定位本机文件、安装包与下载（只读路径元数据）。',
     tools: ['everything_search'],
     risk: 'high',
-    examples: ['帮我在电脑上找最近下载的安装包和截图分别在哪里'],
   },
   {
     id: 'local-model',
@@ -90,17 +83,16 @@ export const BUILTIN_CAPABILITIES: readonly BuiltinCapabilityCatalogEntry[] = [
     tagline: '摘要、分类、抽取、改写等文本子任务交给本机 Ollama，数据不出电脑。',
     tools: ['local_model_list', 'local_model_complete'],
     risk: 'low',
-    examples: ['看看本机有哪些可用的小模型，再用它把这段文字压缩成三条要点'],
   },
 ]
 
-/** 已知 MCP server 的产品化文案；未知 server 回退到通用卡片。 */
+/** 已知 MCP server 的元层定义；未知 server 回退到通用卡片。 */
 export interface McpServerCatalogMeta {
   displayName: string
   glyph: string
+  /** 本体定义：它是哪一层/哪类原语、暴露什么契约，而非具体使用场景。 */
   tagline: string
-  examples: readonly string[]
-  /** 已验证的工具名（D50/D51 真机探测），用于智者成稿时的能力感知。 */
+  /** 已验证的工具名（D50/D51 真机探测），用于智者成稿时的能力感知与卡片契约展开。 */
   tools?: readonly string[]
 }
 
@@ -108,11 +100,7 @@ export const MCP_SERVER_CATALOG: Readonly<Record<string, McpServerCatalogMeta>> 
   zhijue: {
     displayName: '智觉 · 视频生产',
     glyph: '觉',
-    tagline: '脚本契约校验、配音字幕、代码画面、确定性渲染出片与作业管理。',
-    examples: [
-      '调用 zhijue_validate 校验 T:\\mostidea\\zhixu-vision\\examples\\zhijue-intro\\script.json，告诉我结果',
-      '用智觉把这份脚本做成一条带配音和逐句字幕的讲解短视频',
-    ],
+    tagline: '视听内容生产层（L0–L5）：中立工程契约描述脚本/旁白/画面/字幕，经确定性时间轴、配音字幕与质量门生产讲解视频及信息视觉；通过 MCP 暴露契约、校验、预览、渲染与作业原语。',
     tools: ['zhijue_guide', 'zhijue_validate', 'zhijue_preview', 'zhijue_render', 'zhijue_job'],
   },
 }
@@ -156,7 +144,8 @@ export interface McpCapabilityView {
   displayName: string
   glyph: string
   tagline: string | null
-  examples: readonly string[]
+  /** 契约层工具名（来自已知目录；探测成功后 probe.tools 另带描述）。 */
+  tools: readonly string[]
   transport: 'stdio' | 'http'
   /** 可展示的启动目标（命令+参数或 URL）；不含 env/headers 的值。 */
   target: string
@@ -195,7 +184,7 @@ export function toMcpCapabilityView(server: McpServerDeclaration, probe: McpProb
     displayName: meta?.displayName ?? server.name,
     glyph: meta?.glyph ?? server.name.slice(0, 1).toUpperCase(),
     tagline: meta?.tagline ?? null,
-    examples: meta?.examples ?? [],
+    tools: meta?.tools ?? [],
     transport,
     target,
     probe,

@@ -906,17 +906,6 @@
   .cap-status.probing .cap-status-dot { background: var(--gold); animation: cap-pulse 1s ease-in-out infinite; }
   @keyframes cap-pulse { 50% { opacity: .3; } }
   .cap-target { margin-top: 6px; font-family: var(--mono); font-size: 10px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .cap-examples { display: flex; flex-direction: column; gap: 5px; margin-top: 9px; }
-  .cap-example {
-    display: flex; align-items: flex-start; gap: 6px; text-align: left; width: 100%;
-    border: 1px solid var(--hairline); background: var(--input-bg); color: var(--ink-2);
-    border-radius: 9px; padding: 6px 9px; font: inherit; font-size: 11px; line-height: 1.45; cursor: pointer;
-    transition: border-color .15s ease, color .15s ease, background .15s ease, transform .12s ease;
-  }
-  .cap-example:hover { border-color: var(--accent-line); color: var(--accent); background: var(--accent-soft); }
-  .cap-example:active { transform: scale(.99); }
-  .cap-example-prefix { flex: 0 0 auto; color: var(--accent); font-weight: 800; line-height: 1.45; }
-  .cap-example-text { flex: 1; min-width: 0; }
   .cap-sage-btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 5px; width: 100%;
     margin-top: 8px; padding: 6px 10px; border-radius: 9px; cursor: pointer;
@@ -939,7 +928,7 @@
   @keyframes cap-shimmer { to { background-position: -200% 0; } }
   @media (prefers-reduced-motion: reduce) {
     .cap-card, .cap-refresh-glyph, .cap-status-dot, .cap-skeleton { animation: none !important; }
-    .cap-card, .cap-example, .cap-refresh-btn { transition: none !important; }
+    .cap-card, .cap-refresh-btn, .cap-sage-btn { transition: none !important; }
   }
 </style>
 </head>
@@ -1024,8 +1013,8 @@
     <div id="pane-capabilities" class="sidebar-pane" hidden>
       <div class="cap-wrap">
         <div class="cap-toolbar">
-          <span class="cap-toolbar-hint">点示例即可填入输入框</span>
-          <button id="cap-refresh-btn" class="cap-refresh-btn" type="button" title="重新检测已接入插件的握手与工具清单">
+          <span class="cap-toolbar-hint">智能体可调用的能力原语 · 展开查看工具与契约</span>
+          <button id="cap-refresh-btn" class="cap-refresh-btn" type="button" title="重新探测已接入插件的握手与工具清单">
             <span class="cap-refresh-glyph" aria-hidden="true">↻</span>检测插件
           </button>
         </div>
@@ -5117,19 +5106,6 @@
     input.setSelectionRange(input.value.length, input.value.length);
   }
 
-  function createCapExample(prompt) {
-    const button = el('button', 'cap-example', '');
-    button.type = 'button';
-    const prefix = el('span', 'cap-example-prefix', '›');
-    const text = el('span', 'cap-example-text', prompt);
-    button.append(prefix, text);
-    button.addEventListener('click', event => {
-      event.stopPropagation();
-      capFillComposer(prompt);
-    });
-    return button;
-  }
-
   function toggleCapCard(card, main, tools, key) {
     const open = capUi.expanded.has(key);
     if (open) capUi.expanded.delete(key); else capUi.expanded.add(key);
@@ -5167,31 +5143,35 @@
     return parts.length > 1 ? `${entry} · ${launcher}` : launcher;
   }
 
-  function buildCapSeed(cap) {
+  // D53：带给智者的是「能力元上下文草稿」（本体定义 + 工具契约），不是预设任务或
+  // 场景话术。草稿只填入智者输入框并把叙事权留给用户，系统不替用户走剧本、不自动发送。
+  function buildCapContextDraft(cap) {
     const title = cap.displayName || cap.name;
-    const lines = [`我想用「${title}」能力完成一件事。`];
-    if (cap.tagline) lines.push(`这个能力能做什么：${cap.tagline}`);
-    const example = cap.examples && cap.examples[0];
-    if (example) lines.push(`我的需求起点：${example}`);
-    lines.push('请你作为智者先提问，帮我澄清目标、输入、产出形式与约束；聊清楚后我会点「整理成最终提示词」，再发给智灵执行。');
+    const refId = cap.id || (cap.name ? `mcp:${cap.name}` : '');
+    const ref = refId ? `${title}（${refId}）` : title;
+    const lines = [`【能力上下文】${ref}`];
+    if (cap.tagline) lines.push(cap.tagline);
+    const tools = Array.isArray(cap.tools) ? cap.tools : [];
+    if (tools.length) lines.push(`可用工具：${tools.join(' / ')}`);
+    lines.push('', '我的目标：');
     return lines.join('\n');
   }
 
   function appendCapSageAction(card, cap) {
-    const action = el('button', 'cap-sage-btn', '✦ 找智者打磨');
+    const action = el('button', 'cap-sage-btn', '✦ 在智者中讨论');
     action.type = 'button';
-    action.title = '带着这个能力的上下文进入智者：先聊清需求，再整理成提示词发给智灵';
+    action.title = '把该能力的元信息与工具契约整理成可编辑草稿带入智者（不会自动发送）';
     action.addEventListener('click', () => { void capHandoffToSage(cap); });
     card.append(action);
   }
 
   async function capHandoffToSage(cap) {
-    const seed = buildCapSeed(cap);
-    const result = await window.ZhixuLingUI.handoffToSage(seed);
+    const draft = buildCapContextDraft(cap);
+    const result = await window.ZhixuLingUI.handoffToSage(draft);
     if (!result || result.ok !== true) {
-      // 智者特性未加载/注册失败：不丢需求，退化为填入主输入框。
-      capFillComposer(seed);
-      toast('智者暂未接管，已把带能力上下文的需求填入输入框');
+      // 智者特性未加载/注册失败：不丢上下文，退化为填入主输入框。
+      capFillComposer(draft);
+      toast('智者暂未接管，已把能力元上下文填入输入框');
     }
   }
 
@@ -5222,11 +5202,6 @@
     );
     card.append(meta);
 
-    if (item.examples && item.examples.length) {
-      const examples = el('div', 'cap-examples');
-      for (const prompt of item.examples) examples.append(createCapExample(prompt));
-      card.append(examples);
-    }
     appendCapSageAction(card, item);
 
     const tools = el('div', 'cap-tools');
@@ -5274,11 +5249,6 @@
     target.title = view.target;
     card.append(target);
 
-    if (view.examples && view.examples.length) {
-      const examples = el('div', 'cap-examples');
-      for (const prompt of view.examples) examples.append(createCapExample(prompt));
-      card.append(examples);
-    }
     appendCapSageAction(card, view);
 
     if (view.probe && view.probe.status === 'error' && view.probe.error) {

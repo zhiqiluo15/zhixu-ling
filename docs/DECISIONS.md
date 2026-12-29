@@ -529,4 +529,21 @@
 - **决定 A（能力→智者，松耦合桥）**：核心 `window.ZhixuLingUI` 新增 `sageHandoffHandler` 槽与 `registerSageHandoff(handler)`/`handoffToSage(seed)`（handler 抛错归一 `{ok:false}`，不炸点击）；`sage.js` 加载时注册异步 handler：点 `#tab-sage` 切 tab → 必要时 `refreshStatus` → 模型可用则 `resetToIdle()`（每次交接开干净澄清会话，不串旧话题，历史仍可查）→ 置 `pendingSeed` → `startChat()`，在其成功分支把 seed 写入 `#sage-input` 并 `void sendMessage()`（复用乐观渲染/错误回滚）；模型不可用则暂存 `pendingSeed` + toast，用户手动开开关后由同一成功分支补发。能力侧每张卡（7 内置 + MCP）在示例后加全宽 `.cap-sage-btn`「✦ 找智者打磨」，`buildCapSeed(cap)` 生成自包含 seed（能力名/边界/首个示例/请求澄清与成稿要求；语气保证即使走「单轮 compile 原话直通」发给智灵也仍是合理需求）。**无 sage 桥**（特性脚本未加载/公开裁剪树）时核心 `capHandoffToSage` 降级为 `capFillComposer(seed)` + toast，不丢输入。
 - **决定 B（智者→能力，动态第二段 system）**：`src/capabilities.ts` 新增 `buildCapabilityBrief(enabledMcpNames?)`：7 个内置能力 `中文名（id）：一句话边界` + 已配置 MCP 插件段（`MCP_SERVER_CATALOG` 新增 `tools` 字段登记智觉 5 个已验证工具名），并按 `ctx.config.mcpServers.map(name)` 过滤（未配置的已知插件不推荐）。`sage.send` 与多轮 `sage.compile` 的 Ollama `messages` 在静态 `SAGE_SYSTEM_PROMPT`/`SAGE_COMPILE_SYSTEM_PROMPT` 之后插入**第二条 `role:'system'` 动态清单**，而非拼接进常量——保持提示词契约常量与既有测试 `messages[0].content === SAGE_*_PROMPT` 精确不变，动态能力上下文独立成段（与智序「稳定前缀 + 易变上下文」治理同向）。brief 明确要求「可点明建议工具但不要编造清单外工具」；不增加智灵固定提示底噪（该清单只发给本机 Ollama，不进智灵/云端请求）。
 - **验证**：`npm run typecheck` 0 错；全量 `npm test` **306/306**。新增/增强：`capabilities.test.ts` +1（brief 含 7 能力与智觉 5 工具、`[]` 与异名过滤）；`web-ui-sage.test.ts` +1 真实 jsdom 联动 E2E（注入假 `sageFetch` 捕获请求体：点第 8 张卡即智觉的 handoff → 断言自动切到 `pane-sage`、seed 渲染、智者回复渲染、chat 请求 `messages[1]` 含 `zhijue_validate`、末条 user 为 seed）；`sage.test.ts` 既有 chat/多轮 compile 两用例补 `messages[1]` brief 断言；`web-ui.test.ts` 能力用例补 8 个 `.cap-sage-btn`、桥类型与无桥降级填 composer。
-- **边界/后续**：本轮不验证真实 qwen3.5:4b 对长 seed 的实际澄清质量（单测用假 Ollama；真机浏览器做一次冒烟即可，模型输出质量属模型侧）；不改「发送给智心」旧文案（产品身份文本，更名「智灵」需另行登记）；不做 D53 MCP 可视化管理；handoff 不自动点「整理/发送给智心」——保留用户在智者里多轮澄清与可编辑成稿的控制权（用户诉求是「先聊清楚再发」，自动直达会跳过澄清）。
+- **边界/后续**：本轮不验证真实 qwen3.5:4b 对长 seed 的实际澄清质量（单测用假 Ollama；真机浏览器做一次冒烟即可，模型输出质量属模型侧）；不改「发送给智心」旧文案（产品身份文本，更名「智灵」需另行登记）；MCP 可视化管理顺延 D54；handoff 不自动点「整理/发送给智心」——保留用户在智者里多轮澄清与可编辑成稿的控制权（用户诉求是「先聊清楚再发」，自动直达会跳过澄清）。
+
+---
+
+## D53 能力中心从「引导层」收敛为「元层注册表」：删场景示例与自动剧本，保留必要元层引导（2026-12-30）
+
+> **状态：生效**（截至 2026-12-30）；用户在 D51/D52 真机体验后提出「应该是元层面，而不是实际场景，现在这几个更像是引导，剥夺了用户的自主探索权」，在尺度选择中进一步明确「删大部分引导，必要的元层面引导还是需要」。
+
+- **问题与判据**：D51 以「新手友好产品卡」范式给 7 个内置包与智觉加了场景示例 chips（点击填 prompt），D52 又让「找智者打磨」自动携带含首个示例的 seed、自动建澄清会话并自动发送带导演指令的文本。用户（产品作者/高级用户）判定这些 preset 把能力窄化成几条被设计好的任务路径，剥夺自主组合与探索；智觉 tagline 的内部工序枚举（「脚本契约校验、配音字幕、代码画面…」）也造成「它是不是搞文本的」误解。这与 AGENTS「界面不铺解释性文字、能靠工具/文档按需读的不进常驻、提示只写模型不被告知就会出错的边界」一致。
+- **三层分类（本决策核心判据）**：能力 UI 内容分为 ① **元信息**——是什么类原语、id、工具/参数契约、来源（内置/MCP）、权限风险、实时探测状态、传输目标：保留并强化；② **必要的元层引导**——建立正确心智模型的最小说明（「这些是智能体可调用的原语，不是待逐个点击的功能」、状态灯/风险级含义、空态配置位置、把能力契约带入智者的可编辑草稿）：保留；③ **任务/场景引导**——示例话术、预设使用场景、自动发送的流程剧本、替用户写好的目标：删除或降级为用户主动触发。
+- **决定**：
+  1. 数据层 `src/capabilities.ts` 删除 `examples` 字段（7 内置 + MCP catalog + `McpCapabilityView`）及前端 `.cap-examples/.cap-example*` 渲染与 CSS；智觉 tagline 重写为**本体定义**（视听内容生产层 L0–L5：中立工程契约描述脚本/旁白/画面/字幕，确定性时间轴、配音字幕与质量门，经 MCP 暴露 guide/validate/preview/render/job 原语），不再枚举内部工序或场景；MCP 视图新增契约层 `tools` 名（来自目录，不依赖探测成功）。
+  2. 面板顶部提示由「点示例即可填入输入框」改为元说明「智能体可调用的能力原语 · 展开查看工具与契约」。
+  3. 智者联动**去剧本化**：`buildCapSeed()`（能力名+边界+首个示例+「请先提问/整理后发智灵」导演指令且自动发送）替换为 `buildCapContextDraft()`——只含 `【能力上下文】标题（id/mcp:name）`、本体定义、`可用工具：…` 与一个空的 `我的目标：` 槽；sage handoff handler 改为：切到智者 tab → 必要时本地 `startChat()`（`sage.start` 只建档与开场白，不调用 Ollama）→ 把草稿写入 `#sage-input` 并聚焦，**不自动发送**；已有澄清会话时追加草稿、保留用户已输入内容；模型不可用则暂存 `pendingDraft`，待手动开开关、`startChat` 成功后填入（同样不发送）。按钮文案「✦ 找智者打磨」→「✦ 在智者中讨论」，title 注明「整理成可编辑草稿带入智者，不会自动发送」；无 sage 桥（特性未加载/裁剪树）时核心侧仍降级为把草稿填入主 composer。
+  4. **保留**：卡片本体定义/来源与风险徽标/MCP 状态灯/展开工具 chips/重新探测等中性动作；D52 的 `buildCapabilityBrief()`（发给本机模型的元层能力清单，属契约上下文而非给用户的场景引导）；D52 的 Markdown 富文本渲染修复。
+- **边界/后续**：不删除「在智者中讨论」入口本身（能力×智者连接是 D52 用户明确诉求），只改变注入内容（元契约而非任务假设）与发送时机（用户决定）。本轮**不做**工具 JSON schema 浏览器、`zhijue_guide` 契约全文页（元层强化后续候选）；MCP 可视化增删/停用管理顺延 **D54**。
+- **验证**：TDD 改写既有断言（用例总数不变）：`capabilities.test.ts` 删 examples 完整性断言、加 `view.tools` 契约名断言；`web-ui.test.ts` 断言 `.cap-example` 数量为 0、面板含「能力原语」元说明、无桥降级填入的是匹配 `【能力上下文】联网查阅（web）…可用工具：web_fetch` 的草稿；`web-ui-sage.test.ts` 原 D52 自动发送 E2E 改写为草稿契约——点击智觉卡讨论按钮后只切 tab、`sage-input` 含元上下文与结尾空 `我的目标：`、`chatBodies===0` 且消息区无草稿气泡；用户补「做一条 30 秒讲解片」手动点发送后，末条 user 为编辑后的完整草稿、`messages[1]` 能力清单含 `zhijue_validate`、假回复正常渲染。`npm run typecheck` 0 错、全量 **307/307**。
+- **沉淀为默认产品原则**：智灵后续界面默认「元信息/契约优先；预设场景与自动引导降级为按需、可忽略、不自动注入/自动发送」；确需引导时，只保留建立心智模型所必需的最小元层说明。

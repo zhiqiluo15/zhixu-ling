@@ -1739,7 +1739,7 @@ test('turn dots jump between Q&A turns and follow the scrolled-to turn', async (
   }
 })
 
-test('能力中心标签：渲染 7 个内置包、探测 MCP 状态，示例点击填入输入框', async () => {
+test('能力中心标签：渲染 7 个内置包与 MCP 状态；D53 起为无场景示例的元层注册表', async () => {
   const env = await startGateway({
     mcpServers: [fakeMcpServerDeclaration({ env: [{ name: 'X_TOKEN', value: 'zz-cap-secret' }] })],
   })
@@ -1763,13 +1763,9 @@ test('能力中心标签：渲染 7 个内置包、探测 MCP 状态，示例点
     assert.match(groups[0].textContent || '', /联网查阅/)
     assert.match(groups[0].textContent || '', /本机小模型/)
 
-    // 点击示例提示词：填入 composer 但不自动发送。
-    const firstExample = window.document.querySelector<HTMLButtonElement>('#cap-list .cap-example')
-    assert.ok(firstExample, 'example chip present')
-    const expectedPrompt = firstExample.querySelector('.cap-example-text')?.textContent || ''
-    assert.ok(expectedPrompt.length > 8)
-    firstExample.click()
-    assert.equal(byId<HTMLTextAreaElement>(window, 'prompt-input').value, expectedPrompt)
+    // D53：场景示例 chips 已移除，能力页只保留元信息与中性动作。
+    assert.equal(window.document.querySelectorAll('#cap-list .cap-example').length, 0, 'no preset scenario chips')
+    assert.match(byId(window, 'pane-capabilities').textContent || '', /能力原语/)
 
     // MCP 卡片自动探测假 server，展示真实工具数（探测返回后列表会重渲染，始终重新查询节点）。
     await waitFor(() => {
@@ -1800,15 +1796,15 @@ test('能力中心标签：渲染 7 个内置包、探测 MCP 状态，示例点
       'refresh button re-enabled after probe',
     )
 
-    // D52：每张卡都有「找智者打磨」；未加载 sage.js 时降级为把 seed 填入 composer。
+    // D52/D53：每张卡都有「在智者中讨论」；未加载 sage.js 时降级为把元上下文草稿填入 composer。
     const sageActions = window.document.querySelectorAll<HTMLButtonElement>('#cap-list .cap-sage-btn')
     assert.equal(sageActions.length, 8, 'one handoff action per builtin + mcp card')
     const uiBridge = (window as unknown as { ZhixuLingUI?: { handoffToSage?: unknown } }).ZhixuLingUI
     assert.equal(typeof uiBridge?.handoffToSage, 'function')
     sageActions[0].click()
     await waitFor(
-      () => /我想用「联网查阅」/.test(byId<HTMLTextAreaElement>(window, 'prompt-input').value),
-      'fallback seed with capability context fills composer',
+      () => /【能力上下文】联网查阅（web）[\s\S]*可用工具：web_fetch/.test(byId<HTMLTextAreaElement>(window, 'prompt-input').value),
+      'fallback metadata draft fills composer without scenario script',
     )
   } finally {
     page.close()
