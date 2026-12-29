@@ -1409,6 +1409,28 @@ test('file tree creates, edits, renames and deletes workspace entries', async ()
     assert.equal(images.length, 1)
     assert.match(images[0].src, /^data:image\/png;base64,/)
     assert.equal(extract([{ type: 'image', mimeType: 'image/svg+xml', data: 'PHN2Zz48L3N2Zz4=' }]).length, 0)
+
+    // D58：助手 Markdown 里的 workspace 图片路径（inline code）渲染成芯片，点击直接开图片预览。
+    const mdHost = window.document.createElement('div')
+    window.document.body.append(mdHost)
+    mdHost.append(window.ZhixuLingUI.markdownToFragment('成片路径：`' + join(env.workspace, 'shot.png') + '`'))
+    const pathChip = mdHost.querySelector<HTMLButtonElement>('button.md-img-path')
+    assert.ok(pathChip, 'local image inline-code rendered as a chip')
+    assert.match(pathChip.textContent || '', /shot\.png/)
+    pathChip.click()
+    await waitFor(
+      () => window.document.querySelector('#preview-body img.preview-image'),
+      'path chip opens the inline image preview',
+    )
+    byId<HTMLButtonElement>(window, 'preview-close').click()
+    await waitFor(() => byId(window, 'preview-layer').hidden, 'preview closed after chip check')
+    const plainHost = window.document.createElement('div')
+    window.document.body.append(plainHost)
+    plainHost.append(window.ZhixuLingUI.markdownToFragment('配置文件 `project.json` 与脚本 `gen.mjs` 不应芯片化'))
+    assert.equal(plainHost.querySelectorAll('button.md-img-path').length, 0)
+    assert.ok(plainHost.querySelector('code'))
+    mdHost.remove()
+    plainHost.remove()
   } finally {
     page.close()
     await env.cleanup()

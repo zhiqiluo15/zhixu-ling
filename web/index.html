@@ -394,6 +394,21 @@
   .bubble.md .md-h { margin: 14px 0 6px; font-size: 1.03em; line-height: 1.4; font-weight: 650; }
   .bubble.md .md-h:first-child { margin-top: 0; }
   .bubble.md code { font-family: var(--mono); font-size: 0.92em; background: rgba(0, 0, 0, 0.05); padding: 1px 5px; border-radius: 5px; }
+  .md-img-path {
+    display: inline-flex; align-items: center; gap: 5px; margin: 0 2px; padding: 1px 9px 1px 3px;
+    border: 1px solid var(--accent-line); background: var(--accent-soft); color: var(--accent);
+    border-radius: 9px; font: inherit; line-height: 1.5; cursor: pointer; vertical-align: baseline;
+    transition: border-color .15s ease, background .15s ease, transform .12s ease;
+  }
+  .md-img-path:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .md-img-path:active { transform: translateY(0); }
+  .md-img-path-badge {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px;
+    padding: 0 4px; border-radius: 6px; background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 650;
+  }
+  .md-img-path code {
+    background: transparent; padding: 0; color: inherit; font-family: var(--mono); font-size: .92em;
+  }
   .bubble.md .md-pre {
     margin: 10px 0; padding: 10px 12px; border-radius: 10px; background: var(--code-bg);
     border: 1px solid var(--hairline); overflow: auto; white-space: pre;
@@ -2290,6 +2305,33 @@
     document.removeEventListener('keydown', onImageLightboxKey, true);
   }
 
+  /** Click handler for local image path chips rendered inside Markdown bubbles. */
+  async function openImagePathChip(rawPath) {
+    const raw = String(rawPath || '').trim();
+    if (!raw) return;
+    const sessionId = state.currentId;
+    const ws = currentWorkspace();
+    const norm = raw.replaceAll('\\', '/');
+    const isAbs = /^[A-Za-z]:\//.test(norm);
+    if (sessionId && ws) {
+      const root = String(ws).replaceAll('\\', '/').replace(/\/+$/, '');
+      let rel = null;
+      if (!isAbs) rel = norm.replace(/^\.\//, '');
+      else if (root && norm.toLowerCase().startsWith(root.toLowerCase() + '/')) rel = norm.slice(root.length + 1);
+      if (rel) {
+        await openPreview(sessionId, rel);
+        return;
+      }
+    }
+    // Outside the session workspace: never read/execute it from the page; ask the gateway to reveal it in Explorer.
+    try {
+      const result = await request('localFile.revealImage', { path: raw });
+      toast(result.revealed ? '已在资源管理器中定位图片' : '当前环境不弹出资源管理器');
+    } catch (error) {
+      toast('无法定位图片：' + (error && error.message ? error.message : String(error)));
+    }
+  }
+
   function handleMessage(msg) {
     if (msg.type === 'hello') {
       state.connected = true;
@@ -3426,6 +3468,33 @@
     return text;
   }
 
+  const LOCAL_IMAGE_CODE_RE = /\.(png|jpe?g|gif|webp)$/i;
+
+  /** Recognize an inline-code token whose whole content is a local raster image path. */
+  function parseLocalImageCode(raw) {
+    const text = String(raw || '').trim();
+    if (!text || /^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return null;
+    if (!LOCAL_IMAGE_CODE_RE.test(text)) return null;
+    const isWinAbs = /^[A-Za-z]:[\\/]/.test(text);
+    const isRelPath = !isWinAbs && /^(?:\.\.?[\\/])?(?:[^<>:"|?*\\/]+[\\/])+[^<>:"|?*\\/]+$/.test(text);
+    const isBareFile = !isWinAbs && /^[^<>:"|?*\\/]+\.(png|jpe?g|gif|webp)$/i.test(text);
+    return isWinAbs || isRelPath || isBareFile ? text : null;
+  }
+
+  function baseNameOfPath(p) {
+    return String(p || '').split(/[\\/]/).filter(Boolean).pop() || String(p || '');
+  }
+
+  function createLocalImageChip(rawPath) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'md-img-path';
+    chip.dataset.imagePath = rawPath;
+    chip.title = rawPath + '（点击在智灵中预览）';
+    chip.append(el('span', 'md-img-path-badge', '图'), el('code', '', baseNameOfPath(rawPath)));
+    return chip;
+  }
+
   function inlineMarkdown(text) {
     const frag = document.createDocumentFragment();
     const pattern = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\n]+\*|\[[^\]]+\]\([^)]+\)|<https?:\/\/[^>\s]+>)/g;
@@ -3435,7 +3504,10 @@
       if (match.index > last) frag.append(document.createTextNode(text.slice(last, match.index)));
       const token = match[0];
       if (token.startsWith('`')) {
-        frag.append(el('code', '', token.slice(1, -1)));
+        const codeText = token.slice(1, -1);
+        const imagePath = parseLocalImageCode(codeText);
+        if (imagePath) frag.append(createLocalImageChip(imagePath));
+        else frag.append(el('code', '', codeText));
       } else if (token.startsWith('**')) {
         const strong = document.createElement('strong');
         strong.append(inlineMarkdown(token.slice(2, -2)));
@@ -5816,6 +5888,12 @@
   $('image-lightbox-close').addEventListener('click', closeImageLightbox);
   $('image-lightbox').addEventListener('click', event => {
     if (event.target === $('image-lightbox')) closeImageLightbox();
+  });
+  document.addEventListener('click', event => {
+    const chip = event.target.closest && event.target.closest('.md-img-path');
+    if (!chip) return;
+    event.preventDefault();
+    void openImagePathChip(chip.dataset.imagePath || '');
   });
   $('preview-edit-btn').addEventListener('click', () => {
     if (state.previewData && state.currentId) void enterPreviewEdit(state.currentId, state.previewData.path, state.previewToken);

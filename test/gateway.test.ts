@@ -1082,6 +1082,21 @@ test('workspace.tree and workspace.read expose files inside the session workspac
     assert.equal(revealOutside.ok, false)
     assert.equal(revealOutside.error?.code, 'path_outside_workspace')
 
+    // D58：workspace 外图片路径芯片的受控定位通道（严格扩展/存在校验，测试环境不弹 explorer）。
+    const revealImage = await client.request('localFile.revealImage', { path: join(env.workspace, 'src', 'shot.png') })
+    assert.equal(revealImage.ok, true)
+    assert.equal(revealImage.data.revealed, false)
+    assert.equal(revealImage.data.path, join(env.workspace, 'src', 'shot.png'))
+    const revealRel = await client.request('localFile.revealImage', { path: 'shot.png' })
+    assert.equal(revealRel.ok, false)
+    assert.equal(revealRel.error?.code, 'bad_request')
+    const revealTxt = await client.request('localFile.revealImage', { path: join(env.workspace, 'src', 'hello.txt') })
+    assert.equal(revealTxt.ok, false)
+    assert.equal(revealTxt.error?.code, 'bad_request')
+    const revealMissing = await client.request('localFile.revealImage', { path: join(env.workspace, 'nope.png') })
+    assert.equal(revealMissing.ok, false)
+    assert.equal(revealMissing.error?.code, 'not_found')
+
     const created = await client.request('workspace.create', { sessionId, path: 'src/new.txt', kind: 'file' })
     assert.equal(created.ok, true)
     const editable = await client.request('workspace.read', { sessionId, path: 'src/new.txt', full: true })

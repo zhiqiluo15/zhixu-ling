@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { Duplex } from 'node:stream'
-import { dirname, isAbsolute, join } from 'node:path'
+import { dirname, extname, isAbsolute, join } from 'node:path'
 import { WebSocketServer, WebSocket } from 'ws'
 import { collectDeepSeekKeys, fetchBalances, type BalancesResult } from './billing.ts'
 import { PermissionAuditLog } from './audit.ts'
@@ -1239,6 +1239,26 @@ export async function createGateway(
             if (error instanceof WorkspaceFilesError) throw new ShellError(error.code, error.message)
             throw error
           }
+          return
+        }
+        case 'localFile.revealImage': {
+          // Page-driven chip for an out-of-workspace image path: validate strictly, then only reveal in Explorer.
+          const rawPath = typeof msg.path === 'string' ? msg.path.trim() : ''
+          if (!/^[A-Za-z]:[\\/]/.test(rawPath)) throw new ShellError('bad_request', '仅支持本机绝对路径图片')
+          const imageExts = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp'])
+          if (!imageExts.has(extname(rawPath).toLowerCase())) {
+            throw new ShellError('bad_request', '仅支持 png/jpg/jpeg/gif/webp 图片')
+          }
+          let imageStat
+          try {
+            imageStat = statSync(rawPath)
+          } catch {
+            throw new ShellError('not_found', '图片不存在')
+          }
+          if (!imageStat.isFile()) throw new ShellError('bad_request', '目标不是文件')
+          if (imageStat.size > 10 * 1024 * 1024) throw new ShellError('file_too_large', '图片超过 10 MB')
+          const revealed = revealPathInExplorer(rawPath)
+          sendTo(client, { type: 'result', reqId, ok: true, data: { revealed, path: rawPath } })
           return
         }
         case 'fs.pickDirectory': {
