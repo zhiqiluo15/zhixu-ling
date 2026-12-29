@@ -825,9 +825,10 @@
     flex: 0 1 auto; min-height: 60px;
     max-height: calc(var(--mu-row-h) * 4 + var(--mu-gap) * 3);
     overflow-y: auto; overscroll-behavior: contain;
-    scrollbar-width: thin; scrollbar-color: var(--hairline-strong) transparent;
     scroll-snap-type: y proximity;
   }
+  /* 只用 webkit 伪元素定制（WebView2 即 Chromium）：不要同时设标准 scrollbar-width，
+     否则 Chromium 切到标准滚动条路径，下面的 6px/隐藏按钮/圆角滑块会被旁路并露出经典箭头 */
   .model-usage-list::-webkit-scrollbar { width: 6px; }
   .model-usage-list::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
   .model-usage-list::-webkit-scrollbar-track { background: transparent; }

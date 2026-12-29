@@ -1231,6 +1231,7 @@ test('sidebar per-model token panel renders ledger rows and range switching work
     assert.equal(listStyle.overflowY, 'auto', 'excess rows scroll inside the list instead of stretching the rail')
     assert.equal(listStyle.maxHeight, '183px', 'list viewport capped at four rows')
     assert.equal(listStyle.minHeight, '60px', 'list keeps a floor while shrinking inside a short rail')
+    assert.equal(listStyle.scrollbarWidth, 'auto', 'standard scrollbar-width stays unset so the Chromium webkit bar (6px, no arrow buttons) is not bypassed')
     assert.ok(window.document.querySelector<HTMLElement>('#model-usage-list .mu-total')?.textContent?.includes('万'), 'compact token total shown')
     assert.equal(todayBtn.classList.contains('active'), true, 'today segment active')
     const allBtn = window.document.querySelector<HTMLButtonElement>('.mu-seg-btn[data-days="0"]')
