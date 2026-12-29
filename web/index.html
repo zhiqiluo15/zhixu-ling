@@ -906,6 +906,7 @@
   .cap-status.probing .cap-status-dot { background: var(--gold); animation: cap-pulse 1s ease-in-out infinite; }
   @keyframes cap-pulse { 50% { opacity: .3; } }
   .cap-target { margin-top: 6px; font-family: var(--mono); font-size: 10px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cap-skill-note { margin-top: 7px; font-size: 10.5px; line-height: 1.5; color: var(--muted); border: 1px solid var(--hairline); background: var(--input-bg); border-radius: 8px; padding: 5px 8px; cursor: help; }
   .cap-sage-btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 5px; width: 100%;
     margin-top: 8px; padding: 6px 10px; border-radius: 9px; cursor: pointer;
@@ -5085,7 +5086,7 @@
     ['#7c2d92', '#c084fc'], ['#1d4ed8', '#60a5fa'], ['#9d2b2b', '#f08a7a'],
     ['#3f6212', '#a3a847'],
   ];
-  const capUi = { loaded: false, loading: false, probing: false, data: null, expanded: new Set() };
+  const capUi = { loaded: false, loading: false, probing: false, probed: false, data: null, expanded: new Set() };
 
   function capChevron() {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -5175,6 +5176,33 @@
     }
   }
 
+  // 技能库是「集合型包」：包本身只有 1 个 skill 工具，真正的技能是磁盘上的
+  // SKILL.md 手册（第三计数单位）。数字来自后端按技能文件提供方同口径扫描；
+  // 前端只按「项目根 / 用户根」做中性分类，不展示内部提供方标识。
+  function capSkillRootLabel(source) {
+    return String(source || '').startsWith('project') ? '项目技能目录' : '用户技能目录';
+  }
+
+  function createCapSkillNote() {
+    const note = el('div', 'cap-skill-note', '');
+    const summary = capUi.data && capUi.data.skills;
+    if (!summary || !Array.isArray(summary.roots)) {
+      note.textContent = '技能手册目录扫描中…';
+      return note;
+    }
+    const project = summary.roots
+      .filter(root => String(root.source || '').startsWith('project'))
+      .reduce((sum, root) => sum + root.count, 0);
+    const user = summary.roots
+      .filter(root => !String(root.source || '').startsWith('project'))
+      .reduce((sum, root) => sum + root.count, 0);
+    note.textContent = `技能手册 ${summary.total} 份（用户根 ${user} · 当前项目根 ${project}，跨根同名去重）`;
+    note.title = summary.roots
+      .map(root => `${capSkillRootLabel(root.source)} ${root.path}：${root.count} 份`)
+      .join('\n');
+    return note;
+  }
+
   function createBuiltinCard(item, index) {
     const key = `builtin:${item.id}`;
     const card = el('article', 'cap-card');
@@ -5201,6 +5229,8 @@
       el('span', null, `${item.tools.length} 个工具`),
     );
     card.append(meta);
+
+    if (item.id === 'skills') card.append(createCapSkillNote());
 
     appendCapSageAction(card, item);
 
@@ -5298,14 +5328,14 @@
 
     const builtinGroup = el('section', 'cap-group');
     const builtinTitle = el('div', 'cap-group-title', '');
-    builtinTitle.append(document.createTextNode('内置能力'), el('span', 'cap-group-count', String(data.builtin.length)));
+    builtinTitle.append(document.createTextNode('内置能力'), el('span', 'cap-group-count', `${data.builtin.length} 包 · ${data.builtinToolCount} 工具`));
     builtinGroup.append(builtinTitle);
     data.builtin.forEach((item, index) => builtinGroup.append(createBuiltinCard(item, index)));
     list.append(builtinGroup);
 
     const mcpGroup = el('section', 'cap-group');
     const mcpTitle = el('div', 'cap-group-title', '');
-    mcpTitle.append(document.createTextNode('插件 · MCP'), el('span', 'cap-group-count', String(data.mcp.length)));
+    mcpTitle.append(document.createTextNode('插件 · MCP'), el('span', 'cap-group-count', `${data.mcp.length} 个 · ${data.mcpToolCount} 工具`));
     mcpGroup.append(mcpTitle);
     if (data.mcp.length === 0) {
       mcpGroup.append(el('div', 'cap-empty', '还没有接入外部插件。在配置文件的 mcpServers 中声明后，新会话会自动挂载并出现在这里。'));
@@ -5329,7 +5359,8 @@
     updateCapRefreshButton();
     renderCapabilities();
     try {
-      capUi.data = await request('capabilities.probe');
+      const workspace = typeof currentWorkspace === 'function' ? (currentWorkspace() || '') : '';
+      capUi.data = await request('capabilities.probe', { workspace });
     } catch (error) {
       toast(`插件检测失败：${error && error.message ? error.message : error}`);
     } finally {
@@ -5340,14 +5371,20 @@
   }
 
   async function onCapabilitiesShow() {
-    if (capUi.loaded || capUi.loading) return;
+    if (capUi.loading) return;
+    const firstLoad = !capUi.loaded;
     capUi.loading = true;
-    renderCapSkeleton();
+    if (firstLoad) renderCapSkeleton();
     try {
-      capUi.data = await request('capabilities.status');
+      // 每次进入都静默刷新：技能手册计数随当前工作区变化，MCP 探测态由网关缓存。
+      const workspace = typeof currentWorkspace === 'function' ? (currentWorkspace() || '') : '';
+      capUi.data = await request('capabilities.status', { workspace });
       capUi.loaded = true;
       renderCapabilities();
-      await capRunProbe();
+      if (firstLoad && !capUi.probed) {
+        capUi.probed = true;
+        await capRunProbe();
+      }
     } catch (error) {
       renderCapError(error && error.message ? error.message : String(error));
     } finally {

@@ -54,7 +54,7 @@ import {
   type KnowledgeHealthOptions,
   type KnowledgeHealthReport,
 } from './knowledge-health.ts'
-import { buildCapabilitiesStatus, type McpProbeState } from './capabilities.ts'
+import { buildCapabilitiesStatus, scanSkillCatalog, type McpProbeState } from './capabilities.ts'
 import { probeMcpServer } from './mcp-probe.ts'
 
 export interface GatewayDeps {
@@ -879,21 +879,29 @@ export async function createGateway(
           return
         }
         case 'capabilities.status': {
+          const skills = scanSkillCatalog({
+            workspace: typeof msg.workspace === 'string' ? msg.workspace : undefined,
+            dshHome: config.dshHome,
+          })
           sendTo(client, {
             type: 'result',
             reqId,
             ok: true,
-            data: buildCapabilitiesStatus(config.mcpServers, mcpProbeCache),
+            data: buildCapabilitiesStatus(config.mcpServers, mcpProbeCache, skills),
           })
           return
         }
         case 'capabilities.probe': {
           await refreshMcpProbes()
+          const skills = scanSkillCatalog({
+            workspace: typeof msg.workspace === 'string' ? msg.workspace : undefined,
+            dshHome: config.dshHome,
+          })
           sendTo(client, {
             type: 'result',
             reqId,
             ok: true,
-            data: buildCapabilitiesStatus(config.mcpServers, mcpProbeCache),
+            data: buildCapabilitiesStatus(config.mcpServers, mcpProbeCache, skills),
           })
           return
         }

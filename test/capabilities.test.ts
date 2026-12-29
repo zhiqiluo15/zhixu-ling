@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import {
   BUILTIN_CAPABILITIES,
   buildCapabilitiesStatus,
   buildCapabilityBrief,
+  scanSkillCatalog,
   toMcpCapabilityView,
 } from '../src/capabilities.ts'
 import { probeMcpServer } from '../src/mcp-probe.ts'
@@ -83,35 +86,82 @@ test('probeMcpServer：假 stdio server 握手成功并枚举工具；坏命令�
   if (failed.status === 'error') assert.ok(failed.error.length > 0)
 })
 
-test('WS capabilities.status/probe：返回目录、脱敏 MCP 视图并完成真实探测', async () => {
+test('WS capabilities.status/probe：返回目录、双计数、技能扫描与脱敏 MCP 视图并完成真实探测', async () => {
+  const workspace = await mkdtemp(join(tmpdir(), 'zhixu-cap-ws-'))
+  await mkdir(join(workspace, '.agents', 'skills', 'proj-skill'), { recursive: true })
+  await writeFile(
+    join(workspace, '.agents', 'skills', 'proj-skill', 'SKILL.md'),
+    '---\nname: proj-skill\ndescription: a workspace skill fixture\n---\n# Proj\n',
+    'utf8',
+  )
   const env = await startGateway({
     mcpServers: [fakeMcpServerDeclaration({ env: [{ name: 'X_TOKEN', value: 'super-secret-value' }] })],
   })
   const client = await TestClient.authed(env)
   try {
-    const status = await client.request('capabilities.status')
+    const status = await client.request('capabilities.status', { workspace })
     assert.equal(status.ok, true)
     assert.equal(status.data.builtin.length, 7)
+    assert.equal(status.data.builtinToolCount, 19, '1+1+12+1+1+1+2')
     assert.equal(status.data.mcp.length, 1)
     assert.equal(status.data.mcp[0].name, 'zhijue')
     assert.equal(status.data.mcp[0].probe.status, 'unchecked')
+    assert.equal(status.data.mcpToolCount, 5, '未探测时回退契约目录的 5 个工具名')
+    const projectRoots = status.data.skills.roots.filter((r: { source: string }) => r.source.startsWith('project-'))
+    assert.ok(projectRoots.some((r: { count: number }) => r.count >= 1), 'workspace 技能被扫描到')
+    assert.ok(status.data.skills.total >= 1)
     assert.ok(!JSON.stringify(status.data).includes('super-secret-value'))
 
-    const probe = await client.request('capabilities.probe')
+    const probe = await client.request('capabilities.probe', { workspace })
     assert.equal(probe.ok, true)
     const mcp = probe.data.mcp[0]
     assert.equal(mcp.probe.status, 'ok')
     assert.equal(mcp.probe.toolCount, 2)
+    assert.equal(probe.data.mcpToolCount, 2, '探测成功后以真实 tools/list 数为准')
     assert.deepEqual(mcp.probe.tools.map((tool: { name: string }) => tool.name), ['zhijue_validate', 'zhijue_render'])
     assert.ok(!JSON.stringify(probe.data).includes('super-secret-value'))
 
     // 重复探测走 inflight/缓存路径，仍返回成功。
-    const again = await client.request('capabilities.probe')
+    const again = await client.request('capabilities.probe', { workspace })
     assert.equal(again.data.mcp[0].probe.status, 'ok')
   } finally {
     client.close()
     await env.cleanup()
+    await rm(workspace, { recursive: true, force: true })
   }
+})
+
+test('scanSkillCatalog：对齐 skill-filesystem 根与形态，校验 frontmatter、排除禁用并跨根去重', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'zhixu-skill-scan-'))
+  const home = join(base, 'home')
+  const workspace = join(base, 'ws')
+  await mkdir(join(home, '.agents', 'skills', 'alpha'), { recursive: true })
+  await writeFile(join(home, '.agents', 'skills', 'alpha', 'SKILL.md'), '---\nname: alpha\ndescription: bundle skill\n---\n', 'utf8')
+  await writeFile(join(home, '.agents', 'skills', 'beta.md'), '---\nname: beta\ndescription: flat skill\n---\n', 'utf8')
+  // 缺 description 的目录束不计入。
+  await mkdir(join(home, '.agents', 'skills', 'no-desc'), { recursive: true })
+  await writeFile(join(home, '.agents', 'skills', 'no-desc', 'SKILL.md'), '---\nname: no-desc\n---\n', 'utf8')
+  // 显式禁止模型调用的不计入。
+  await mkdir(join(home, '.agents', 'skills', 'hidden'), { recursive: true })
+  await writeFile(join(home, '.agents', 'skills', 'hidden', 'SKILL.md'), '---\nname: hidden\ndescription: disabled\ndisable-model-invocation: true\n---\n', 'utf8')
+  // user-dsh 根下的 .system 子目录跳过。
+  await mkdir(join(home, '.dsh', 'skills', '.system', 'sys'), { recursive: true })
+  await writeFile(join(home, '.dsh', 'skills', '.system', 'sys', 'SKILL.md'), '---\nname: sys\ndescription: system\n---\n', 'utf8')
+  await mkdir(join(workspace, '.agents', 'skills', 'alpha'), { recursive: true })
+  await writeFile(join(workspace, '.agents', 'skills', 'alpha', 'SKILL.md'), '---\nname: alpha\ndescription: same name overrides by rank\n---\n', 'utf8')
+
+  const summary = scanSkillCatalog({ workspace, home, dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents') })
+  assert.equal(summary.total, 2, 'user alpha 与项目 alpha 同名跨根去重，加 beta 共 2 个唯一技能')
+  const bySource = Object.fromEntries(summary.roots.map(root => [root.source, root.count]))
+  assert.equal(bySource['user-agents'], 2, 'alpha + beta；no-desc/hidden 排除')
+  assert.equal(bySource['project-agents'], 1)
+  assert.equal(bySource['user-dsh'], 0, '.system 被跳过')
+
+  // 无 workspace 时只扫用户根，且不存在的根静默为 0。
+  const userOnly = scanSkillCatalog({ home: join(base, 'empty-home'), dshHome: join(base, 'empty-home', '.dsh'), agentsHome: join(base, 'empty-home', '.agents') })
+  assert.equal(userOnly.total, 0)
+  assert.equal(userOnly.roots.length, 2)
+  await rm(base, { recursive: true, force: true })
 })
 
 test('buildCapabilityBrief：含 7 能力与智觉工具，按已配置 MCP 名过滤', () => {

@@ -7,6 +7,10 @@
  * 探索与具体用法留给用户和对话（D53 产品原则：元信息优先，预设引导降级）。
  * MCP server 只产出脱敏视图：env/headers 的值永远不进入下发给前端的对象。
  */
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import type { Dirent } from 'node:fs'
 import type { McpServerDeclaration } from './mcp.ts'
 
 export type CapabilityRisk = 'low' | 'medium' | 'high'
@@ -152,19 +156,140 @@ export interface McpCapabilityView {
   probe: McpProbeState
 }
 
+export type SkillRootSource = 'project-dsh' | 'project-agents' | 'user-dsh' | 'user-agents'
+
+export interface SkillRootCount {
+  source: SkillRootSource
+  /** 扫描的绝对根目录（仅本机 WS 下发给本机前端，用于 tooltip 对账）。 */
+  path: string
+  /** 该根下通过 frontmatter 校验且未禁用的 skill 条目数（未跨根去重）。 */
+  count: number
+}
+
+export interface SkillCatalogSummary {
+  /** 跨根按技能名去重后的可用技能数（与 dsh-skill-filesystem 目录口径近似）。 */
+  total: number
+  roots: readonly SkillRootCount[]
+}
+
 export interface CapabilitiesStatus {
   builtin: readonly BuiltinCapabilityCatalogEntry[]
   mcp: readonly McpCapabilityView[]
+  /** 7 个内置包 provides 工具名之和（当前 19）。 */
+  builtinToolCount: number
+  /** MCP 工具数：探测成功用真实 tools/list 数，否则回退契约目录 tools 数。 */
+  mcpToolCount: number
+  /** 技能库包按需读取的 SKILL.md 手册扫描结果（第三类计数单位，区别于包/工具）。 */
+  skills: SkillCatalogSummary
+}
+
+/**
+ * 扫描本机技能目录，口径对齐 @deepseek-ai/dsh-skill-filesystem：
+ * 根为 <projectRoot>/.dsh/skills、<projectRoot>/.agents/skills、
+ * $DSH_HOME/skills（跳过 .system）、~/.agents/skills；技能形态为顶层
+ * <name>/SKILL.md 目录束或平铺 <name>.md；frontmatter 必须含 name+description，
+ * disable-model-invocation 为真的条目不面向模型，不计入。跨根同名按一个技能去重。
+ */
+export function scanSkillCatalog(
+  options: { workspace?: string; dshHome?: string; agentsHome?: string; home?: string } = {},
+): SkillCatalogSummary {
+  const home = options.home ?? homedir()
+  const roots: Array<{ source: SkillRootSource; path: string }> = []
+  if (options.workspace && options.workspace.trim()) {
+    const projectRoot = findSkillProjectRoot(options.workspace)
+    roots.push({ source: 'project-dsh', path: join(projectRoot, '.dsh', 'skills') })
+    roots.push({ source: 'project-agents', path: join(projectRoot, '.agents', 'skills') })
+  }
+  roots.push({
+    source: 'user-dsh',
+    path: join(options.dshHome ?? process.env.DSH_HOME ?? join(home, '.dsh'), 'skills'),
+  })
+  roots.push({
+    source: 'user-agents',
+    path: join(options.agentsHome ?? process.env.DSH_AGENTS_HOME ?? join(home, '.agents'), 'skills'),
+  })
+
+  const seenNames = new Set<string>()
+  const rootCounts: SkillRootCount[] = []
+  for (const root of roots) {
+    const names = scanOneSkillRoot(root.path, root.source)
+    rootCounts.push({ source: root.source, path: root.path, count: names.length })
+    for (const name of names) seenNames.add(name)
+  }
+  return { total: seenNames.size, roots: rootCounts }
+}
+
+/** 项目根 = workspace 向上最近的含 .git 的祖先；找不到则以 workspace 自身为根。 */
+function findSkillProjectRoot(workspace: string): string {
+  let current = resolve(workspace)
+  for (let depth = 0; depth < 24; depth += 1) {
+    if (existsSync(join(current, '.git'))) return current
+    const parent = dirname(current)
+    if (parent === current) break
+    current = parent
+  }
+  return resolve(workspace)
+}
+
+function scanOneSkillRoot(root: string, source: SkillRootSource): string[] {
+  let entries: Dirent[]
+  try {
+    entries = readdirSync(root, { withFileTypes: true })
+  } catch {
+    return [] // 根不存在/不可读是常态（未配置技能目录），静默为 0。
+  }
+  const names: string[] = []
+  for (const entry of entries) {
+    if (source === 'user-dsh' && entry.name === '.system') continue
+    let file: string | null = null
+    let fallbackName = entry.name
+    if (entry.isDirectory()) {
+      const bundle = ['SKILL.md', 'skill.md']
+        .map(filename => join(root, entry.name, filename))
+        .find(candidate => existsSync(candidate))
+      if (bundle) file = bundle
+    } else if (entry.isFile() && /\.md$/i.test(entry.name) && entry.name.toUpperCase() !== 'SKILL.MD') {
+      file = join(root, entry.name)
+      fallbackName = entry.name.replace(/\.md$/i, '')
+    }
+    if (!file) continue
+    const meta = readSkillMeta(file, fallbackName)
+    if (meta && !meta.disabled) names.push(meta.name)
+  }
+  return names
+}
+
+/** 只读取文件头部 4KB 解析必需 frontmatter，避免把技能正文读进内存/响应。 */
+function readSkillMeta(file: string, fallbackName: string): { name: string; disabled: boolean } | null {
+  let head: string
+  try {
+    head = readFileSync(file, 'utf8').slice(0, 4096)
+  } catch {
+    return null
+  }
+  const frontmatter = /^﻿?---\r?\n([\s\S]*?)\r?\n---/.exec(head)?.[1]
+  if (!frontmatter) return null
+  const nameMatch = /^name:\s*(?:"([^"]*)"|'([^']*)'|(.+?))\s*$/m.exec(frontmatter)
+  const hasDescription = /^description:\s*\S/m.test(frontmatter)
+  if (!nameMatch || !hasDescription) return null
+  const name = (nameMatch[1] ?? nameMatch[2] ?? nameMatch[3] ?? '').trim() || fallbackName
+  const disabled = /^disable-model-invocation:\s*(?:true|yes|on|1)\s*$/mi.test(frontmatter)
+  return { name, disabled }
 }
 
 /** 把归一化 MCP 声明转成前端安全视图；探测结果按 server 名合并。 */
 export function buildCapabilitiesStatus(
   servers: readonly McpServerDeclaration[],
   probes: ReadonlyMap<string, McpProbeState> = new Map(),
+  skills: SkillCatalogSummary = { total: 0, roots: [] },
 ): CapabilitiesStatus {
+  const mcp = servers.map(server => toMcpCapabilityView(server, probes.get(server.name) ?? { status: 'unchecked' }))
   return {
     builtin: BUILTIN_CAPABILITIES,
-    mcp: servers.map(server => toMcpCapabilityView(server, probes.get(server.name) ?? { status: 'unchecked' })),
+    mcp,
+    builtinToolCount: BUILTIN_CAPABILITIES.reduce((sum, capability) => sum + capability.tools.length, 0),
+    mcpToolCount: mcp.reduce((sum, view) => sum + (view.probe.status === 'ok' ? view.probe.toolCount : view.tools.length), 0),
+    skills,
   }
 }
 

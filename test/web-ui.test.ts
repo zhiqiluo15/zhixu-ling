@@ -1760,8 +1760,18 @@ test('能力中心标签：渲染 7 个内置包与 MCP 状态；D53 起为无�
     const groups = window.document.querySelectorAll('#cap-list .cap-group')
     assert.equal(groups.length, 2, 'builtin and mcp groups')
     assert.equal(groups[0].querySelectorAll('.cap-card').length, 7, 'seven builtin capabilities')
+    assert.match(groups[0].querySelector('.cap-group-count')?.textContent || '', /^7 包 · 19 工具$/, 'builtin dual-unit badge')
     assert.match(groups[0].textContent || '', /联网查阅/)
     assert.match(groups[0].textContent || '', /本机小模型/)
+
+    // 技能库是集合型包：卡片上有后端扫描的 SKILL.md 手册计数脚注。
+    const skillCard = [...groups[0].querySelectorAll<HTMLElement>('.cap-card')]
+      .find(card => /技能库/.test(card.textContent || ''))
+    assert.ok(skillCard, 'skills card present')
+    await waitFor(
+      () => /技能手册 \d+ 份（用户根 \d+ · 当前项目根 \d+/.test(skillCard.querySelector('.cap-skill-note')?.textContent || ''),
+      'skill catalog footnote with dual scope counts',
+    )
 
     // D53：场景示例 chips 已移除，能力页只保留元信息与中性动作。
     assert.equal(window.document.querySelectorAll('#cap-list .cap-example').length, 0, 'no preset scenario chips')
@@ -1782,6 +1792,10 @@ test('能力中心标签：渲染 7 个内置包与 MCP 状态；D53 起为无�
     assert.ok(okStatus)
     const mcpCard = okStatus.closest<HTMLElement>('.cap-card')
     assert.ok(mcpCard)
+    await waitFor(() => {
+      const badge = window.document.querySelectorAll('#cap-list .cap-group')[1]?.querySelector('.cap-group-count')
+      return badge && /^1 个 · 2 工具$/.test(badge.textContent || '') ? badge : null
+    }, 'mcp group dual-unit badge uses probed tool count')
     assert.ok(!(byId(window, 'pane-capabilities').textContent || '').includes('zz-cap-secret'), 'env 值不渲染到界面')
 
     // 展开卡片显示探测到的工具名。
