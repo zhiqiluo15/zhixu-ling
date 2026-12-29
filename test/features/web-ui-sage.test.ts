@@ -197,3 +197,53 @@ test('D52 能力卡「找智者打磨」带能力上下文进入智者并自动�
     await env.cleanup()
   }
 })
+
+test('智者回复中的 Markdown 渲染为富文本（加粗/行内代码/有序无序列表），不裸露 ** 与反引号', async () => {
+  const markdownReply = [
+    '收到，需要确认以下细节：',
+    '',
+    '1. **校验目标**：检查 `zhijue_validate` 的错误码与字段',
+    '2. **输出形式**：详细报告',
+    '',
+    '- 选项 A：通用规则',
+    '- 选项 B：自定义规范',
+  ].join('\n')
+  const sageFetch = (async () => chatResponse(markdownReply)) as typeof fetch
+
+  const env = await startGateway(
+    { sageModel: 'sage-test:1b' },
+    { listLocalModels: async () => ['sage-test:1b'], sageFetch },
+  )
+  const page = await openPage(env)
+  try {
+    const { window, html } = page
+    await loadFeatureAssets(window, env.gateway.port, html)
+    await waitFor(() => byId(window, 'conn-dot').classList.contains('online'), 'gateway websocket connected')
+    const tab = byId<HTMLButtonElement>(window, 'tab-sage')
+    await waitFor(() => tab.hidden === false, 'sage tab visible')
+    tab.click()
+    await waitFor(() => byId(window, 'pane-sage').hidden === false, 'sage pane visible')
+    await waitFor(() => (byId(window, 'sage-hint').textContent || '').includes('sage-test:1b'), 'status shows local model')
+
+    byId<HTMLInputElement>(window, 'sage-toggle').click()
+    await waitFor(() => (byId(window, 'sage-messages').textContent || '').includes('我是智者'), 'opening rendered')
+
+    byId<HTMLTextAreaElement>(window, 'sage-input').value = '帮我校验脚本'
+    byId<HTMLButtonElement>(window, 'sage-send').click()
+
+    const body = await waitFor(() => {
+      const bodies = [...window.document.querySelectorAll<HTMLElement>('#sage-messages .sg-msg-assistant .sg-msg-body')]
+      return bodies.find(node => node.querySelector('strong') && node.querySelector('ol > li') && node.querySelector('code')) ?? null
+    }, 'markdown reply rendered as rich nodes', 8000)
+    assert.ok(body, 'rich markdown body found')
+    assert.equal(body.querySelectorAll('ol > li').length, 2, 'two ordered items')
+    assert.equal(body.querySelectorAll('ul > li').length, 2, 'two unordered items')
+    assert.match(body.querySelector('strong')?.textContent || '', /校验目标/)
+    assert.equal(body.querySelector('code')?.textContent, 'zhijue_validate')
+    assert.ok(!body.textContent?.includes('**'), 'raw ** markers are not shown')
+    assert.ok(!body.textContent?.includes('`'), 'raw backticks are not shown')
+  } finally {
+    page.close()
+    await env.cleanup()
+  }
+})

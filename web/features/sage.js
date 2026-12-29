@@ -215,11 +215,18 @@
     container.replaceChildren();
     for (const msg of list) {
       if (msg.pending) continue;
-      const bubble = el('div', 'sg-msg ' + (msg.role === 'user' ? 'sg-msg-user' : 'sg-msg-assistant'));
-      bubble.append(el('span', 'sg-msg-label', msg.role === 'user' ? '你' : '智者'));
-      const body = el('span', 'sg-msg-body');
-      const text = msg.role === 'assistant' ? stripFinalBlock(msg.content) : String(msg.content || '').trim();
-      body.textContent = text || (msg.role === 'assistant' ? '已整理成最终提示词。' : '');
+      const isAssistant = msg.role === 'assistant';
+      const bubble = el('div', 'sg-msg ' + (isAssistant ? 'sg-msg-assistant' : 'sg-msg-user'));
+      bubble.append(el('span', 'sg-msg-label', isAssistant ? '智者' : '你'));
+      const body = el('div', 'sg-msg-body');
+      const text = isAssistant ? stripFinalBlock(msg.content) : String(msg.content || '').trim();
+      if (isAssistant && text && typeof ui.markdownToFragment === 'function') {
+        // 复用主界面安全 Markdown 渲染器（全程 DOM 构建、代码块 textContent、链接仅 http(s)）。
+        body.classList.add('sg-md');
+        body.append(ui.markdownToFragment(text));
+      } else {
+        body.textContent = text || (isAssistant ? '已整理成最终提示词。' : '');
+      }
       bubble.append(body);
       container.append(bubble);
     }
