@@ -54,8 +54,8 @@ import {
   type KnowledgeHealthOptions,
   type KnowledgeHealthReport,
 } from './knowledge-health.ts'
-import { buildCapabilitiesStatus, scanSkillCatalog, type McpProbeState } from './capabilities.ts'
-import { probeMcpServer } from './mcp-probe.ts'
+import { buildCapabilitiesStatus, scanSkillCatalog, BUILTIN_CAPABILITIES, MCP_SERVER_CATALOG, type McpProbeState } from './capabilities.ts'
+import { probeMcpServer, callMcpReadOnlyTool } from './mcp-probe.ts'
 
 export interface GatewayDeps {
   pickDirectory?: (initialPath?: string) => Promise<string | null>
@@ -903,6 +903,54 @@ export async function createGateway(
             ok: true,
             data: buildCapabilitiesStatus(config.mcpServers, mcpProbeCache, skills),
           })
+          return
+        }
+        case 'capabilities.toolContract': {
+          const toolName = typeof msg.tool === 'string' ? msg.tool.trim() : ''
+          if (!toolName) throw new ShellError('bad_request', '缺少工具名')
+          const serverName = typeof msg.server === 'string' ? msg.server.trim() : ''
+          const decl = serverName ? config.mcpServers.find(item => item.name === serverName) : undefined
+          if (decl) {
+            let state = mcpProbeCache.get(decl.name)
+            if (!state || state.status !== 'ok') {
+              state = await probeMcpServer(decl)
+              mcpProbeCache.set(decl.name, state)
+            }
+            if (state.status !== 'ok') {
+              throw new ShellError('mcp_unavailable', `插件 ${decl.name} 当前无法探测：${state.status === 'error' ? state.error : state.status}`)
+            }
+            const tool = state.tools.find(item => item.name === toolName)
+            if (!tool) throw new ShellError('bad_request', `插件 ${decl.name} 未提供工具 ${toolName}`)
+            sendTo(client, { type: 'result', reqId, ok: true, data: { source: 'mcp', server: decl.name, ...tool } })
+            return
+          }
+          // 未指定 MCP server：在 7 个内置能力包的 provides 契约里查找（静态元信息，无 JSON schema）。
+          const pack = BUILTIN_CAPABILITIES.find(candidate => candidate.tools.includes(toolName))
+          if (!pack) throw new ShellError('bad_request', `未找到工具契约：${toolName}`)
+          sendTo(client, {
+            type: 'result',
+            reqId,
+            ok: true,
+            data: {
+              source: 'builtin',
+              name: toolName,
+              packId: pack.id,
+              packName: pack.name,
+              risk: pack.risk,
+              description: pack.tagline,
+              inputSchema: null,
+            },
+          })
+          return
+        }
+        case 'capabilities.toolGuide': {
+          const serverName = typeof msg.server === 'string' ? msg.server.trim() : ''
+          const decl = config.mcpServers.find(item => item.name === serverName)
+          if (!decl) throw new ShellError('bad_request', `未找到 MCP 插件：${serverName || '(空)'}`)
+          const guideTool = MCP_SERVER_CATALOG[decl.name]?.guideTool
+          if (!guideTool) throw new ShellError('bad_request', `插件 ${decl.name} 未登记只读说明书工具`)
+          const text = await callMcpReadOnlyTool(decl, guideTool, {})
+          sendTo(client, { type: 'result', reqId, ok: true, data: { server: decl.name, tool: guideTool, text } })
           return
         }
         case 'knowledge.configure': {

@@ -98,6 +98,8 @@ export interface McpServerCatalogMeta {
   tagline: string
   /** 已验证的工具名（D50/D51 真机探测），用于智者成稿时的能力感知与卡片契约展开。 */
   tools?: readonly string[]
+  /** 可只读调用的说明书工具名（D55 契约浏览器「阅读说明书」）；只允许调用此白名单工具。 */
+  guideTool?: string
 }
 
 export const MCP_SERVER_CATALOG: Readonly<Record<string, McpServerCatalogMeta>> = {
@@ -106,6 +108,7 @@ export const MCP_SERVER_CATALOG: Readonly<Record<string, McpServerCatalogMeta>> 
     glyph: '觉',
     tagline: '视听内容生产层（L0–L5）：中立工程契约描述脚本/旁白/画面/字幕，经确定性时间轴、配音字幕与质量门生产讲解视频及信息视觉；通过 MCP 暴露契约、校验、预览、渲染与作业原语。',
     tools: ['zhijue_guide', 'zhijue_validate', 'zhijue_preview', 'zhijue_render', 'zhijue_job'],
+    guideTool: 'zhijue_guide',
   },
 }
 
@@ -141,6 +144,8 @@ export type McpProbeState =
 export interface McpProbeTool {
   name: string
   description?: string
+  /** tools/list 返回的 JSON Schema 入参契约（D55 契约浏览器）；体积过大时省略。 */
+  inputSchema?: unknown
 }
 
 export interface McpCapabilityView {
@@ -148,8 +153,10 @@ export interface McpCapabilityView {
   displayName: string
   glyph: string
   tagline: string | null
-  /** 契约层工具名（来自已知目录；探测成功后 probe.tools 另带描述）。 */
+  /** 契约层工具名（来自已知目录；探测成功后 probe.tools 另带描述与 inputSchema）。 */
   tools: readonly string[]
+  /** 目录登记的只读说明书工具名（D55），无则不展示「阅读说明书」。 */
+  guideTool: string | null
   transport: 'stdio' | 'http'
   /** 可展示的启动目标（命令+参数或 URL）；不含 env/headers 的值。 */
   target: string
@@ -310,6 +317,7 @@ export function toMcpCapabilityView(server: McpServerDeclaration, probe: McpProb
     glyph: meta?.glyph ?? server.name.slice(0, 1).toUpperCase(),
     tagline: meta?.tagline ?? null,
     tools: meta?.tools ?? [],
+    guideTool: meta?.guideTool ?? null,
     transport,
     target,
     probe,

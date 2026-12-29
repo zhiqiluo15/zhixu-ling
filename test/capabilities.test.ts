@@ -119,6 +119,9 @@ test('WS capabilities.status/probe：返回目录、双计数、技能扫描与�
     assert.equal(mcp.probe.toolCount, 2)
     assert.equal(probe.data.mcpToolCount, 2, '探测成功后以真实 tools/list 数为准')
     assert.deepEqual(mcp.probe.tools.map((tool: { name: string }) => tool.name), ['zhijue_validate', 'zhijue_render'])
+    const validateTool = mcp.probe.tools.find((tool: { name: string }) => tool.name === 'zhijue_validate')
+    assert.equal(validateTool.inputSchema.properties.projectPath.type, 'string')
+    assert.deepEqual(validateTool.inputSchema.required, ['projectPath'])
     assert.ok(!JSON.stringify(probe.data).includes('super-secret-value'))
 
     // 重复探测走 inflight/缓存路径，仍返回成功。
@@ -128,6 +131,47 @@ test('WS capabilities.status/probe：返回目录、双计数、技能扫描与�
     client.close()
     await env.cleanup()
     await rm(workspace, { recursive: true, force: true })
+  }
+})
+
+test('WS capabilities.toolContract/toolGuide：内置静态契约、MCP schema 与白名单只读 guide 调用', async () => {
+  const env = await startGateway({ mcpServers: [fakeMcpServerDeclaration()] })
+  const client = await TestClient.authed(env)
+  try {
+    // 内置工具：返回所属能力包元信息，无 JSON schema（schema 由智序运行时持有）。
+    const builtin = await client.request('capabilities.toolContract', { tool: 'web_fetch' })
+    assert.equal(builtin.ok, true)
+    assert.equal(builtin.data.source, 'builtin')
+    assert.equal(builtin.data.packId, 'web')
+    assert.equal(builtin.data.packName, '联网查阅')
+    assert.equal(builtin.data.inputSchema, null)
+
+    // MCP 工具：探测缓存中取 inputSchema（若缓存未就绪 handler 会自行探测）。
+    const mcpContract = await client.request('capabilities.toolContract', { server: 'zhijue', tool: 'zhijue_validate' })
+    assert.equal(mcpContract.ok, true)
+    assert.equal(mcpContract.data.source, 'mcp')
+    assert.equal(mcpContract.data.server, 'zhijue')
+    assert.equal(mcpContract.data.inputSchema.properties.projectPath.type, 'string')
+
+    // 未知工具/缺参数返回 ok:false 与 bad_request，而不是抛断连。
+    const missing = await client.request('capabilities.toolContract', { tool: 'no_such_tool' })
+    assert.equal(missing.ok, false)
+    assert.equal(missing.error?.code, 'bad_request')
+    const noTool = await client.request('capabilities.toolContract', {})
+    assert.equal(noTool.ok, false)
+
+    // guide：只允许调用目录登记的 guideTool，fake server 返回文本内容。
+    const guide = await client.request('capabilities.toolGuide', { server: 'zhijue' })
+    assert.equal(guide.ok, true)
+    assert.equal(guide.data.tool, 'zhijue_guide')
+    assert.match(guide.data.text, /FAKE_GUIDE_CONTENT/)
+
+    const badGuideServer = await client.request('capabilities.toolGuide', { server: 'not-configured' })
+    assert.equal(badGuideServer.ok, false)
+    assert.equal(badGuideServer.error?.code, 'bad_request')
+  } finally {
+    client.close()
+    await env.cleanup()
   }
 })
 

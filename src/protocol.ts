@@ -116,6 +116,8 @@ export type ClientMessage =
   | { type: 'knowledge.health'; reqId?: string; apply?: boolean }
   | { type: 'capabilities.status'; reqId?: string; workspace?: string }
   | { type: 'capabilities.probe'; reqId?: string; workspace?: string }
+  | { type: 'capabilities.toolContract'; reqId?: string; server?: string; tool: string }
+  | { type: 'capabilities.toolGuide'; reqId?: string; server: string }
   | {
       type: 'knowledge.configure'
       reqId?: string

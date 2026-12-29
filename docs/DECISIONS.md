@@ -547,3 +547,15 @@
 - **边界/后续**：不删除「在智者中讨论」入口本身（能力×智者连接是 D52 用户明确诉求），只改变注入内容（元契约而非任务假设）与发送时机（用户决定）。本轮**不做**工具 JSON schema 浏览器、`zhijue_guide` 契约全文页（元层强化后续候选）；MCP 可视化增删/停用管理顺延 **D54**。
 - **验证**：TDD 改写既有断言（用例总数不变）：`capabilities.test.ts` 删 examples 完整性断言、加 `view.tools` 契约名断言；`web-ui.test.ts` 断言 `.cap-example` 数量为 0、面板含「能力原语」元说明、无桥降级填入的是匹配 `【能力上下文】联网查阅（web）…可用工具：web_fetch` 的草稿；`web-ui-sage.test.ts` 原 D52 自动发送 E2E 改写为草稿契约——点击智觉卡讨论按钮后只切 tab、`sage-input` 含元上下文与结尾空 `我的目标：`、`chatBodies===0` 且消息区无草稿气泡；用户补「做一条 30 秒讲解片」手动点发送后，末条 user 为编辑后的完整草稿、`messages[1]` 能力清单含 `zhijue_validate`、假回复正常渲染。`npm run typecheck` 0 错、全量 **307/307**。
 - **沉淀为默认产品原则**：智灵后续界面默认「元信息/契约优先；预设场景与自动引导降级为按需、可忽略、不自动注入/自动发送」；确需引导时，只保留建立心智模型所必需的最小元层说明。
+
+---
+
+## D55 工具契约浏览器：可点工具 chip 看 JSON Schema，白名单只读调用 zhijue_guide（2026-12-30）
+
+> **状态：生效**（截至 2026-12-30）；D53 汇报结尾提出「下一步可做工具 JSON schema / `zhijue_guide` 契约浏览器」，用户回复「可以」批准。定位为 D53 元层注册表的自然深化：让用户自主检视工具契约，而非增加引导流程。
+
+- **范围取舍**：做「只读契约检视」，不做「任意 MCP 工具执行台」。① MCP 工具的 `inputSchema` 本就是 `tools/list` 响应的一部分，D51 探测时被丢弃，本轮保留（截断阈值 12k 字符，不可序列化省略）；② 内置 19 个工具的真实 JSON Schema 由智序运行时/DSH 插件在会话装配时持有，智灵仓不复制（复制必然漂移），内置 chip 只展示归属包、风险与本体说明并明确「schema 由运行时持有」；③ `zhijue_guide` 是只读、无副作用的说明书工具，值得在 UI 直接读，但通用 `tools/call` 代理涉及参数表单、审批、计费/渲染副作用，归 D54 的 MCP 管理/安全范畴，本轮以 `MCP_SERVER_CATALOG[server].guideTool` **白名单单工具**收口（当前仅 zhijue 登记）。
+- **决定**：后端新增两个 WS 方法（协议类型同步 `protocol.ts`，MAP §11 登记）：`capabilities.toolContract {server?,tool}` 与 `capabilities.toolGuide {server}`；`mcp-probe.ts` 新增 `callMcpReadOnlyTool()`（独立最小 JSON-RPC 客户端，8s 超时、30k 文本截断、isError/error/退出归一）。前端把能力卡 `.cap-tool` 由 span 改为 button，新增 `#cap-contract-overlay` 模态（无 innerHTML；schema 用 `JSON.stringify(_,null,2)` 进 textContent `<pre>`；guide Markdown 走既有安全 `markdownToFragment`；Esc/遮罩/× 关闭、焦点管理、reduced-motion）。未探测/探测失败时 MCP 工具 chip 回退到目录 `tools` 名，点击经 `toolContract` 现探测现取，避免「探测没成功就看不到契约」。
+- **安全边界**：`env/headers` 仍不下发；guide 调用的子进程环境与探测同级（合并 config 声明 env），但只发起 catalog 写死的无参只读调用，前端不能传任意工具名/参数；WS 入参 `server/tool` 都必须命中本机 `config.mcpServers` 与探测工具表，否则 `bad_request`。模态渲染的 JSON/Markdown 均为安全 DOM 路径。
+- **验证**：TDD——假 MCP 夹具补 `inputSchema` 与按 method 分流的 `tools/call`（`FAKE_GUIDE_CONTENT`）；`capabilities.test.ts` 7 例（新增 contract/guide 1 例：内置静态契约 `packId=web/inputSchema=null`、MCP schema 命中、未知工具与缺参 `bad_request`、guide 文本、未配置 server 拒绝；既有探测用例补 schema 断言）；`web-ui.test.ts` 能力用例补 chip→schema 弹窗→关闭→guide→Markdown 弹窗→关闭链路（修过一次真实 bug：核心 `request()` 成功 resolve 的是 `msg.data`、失败 reject，弹窗初版误用 `{ok,data}` 整包形态，jsdom 现场打印定位后改正）。`npm run typecheck` 0、全量 **309/309**、map/decisions/frontend-hygiene 10/10。
+- **后续（未做）**：内置工具实时 schema 检视（需要智序/runtime 暴露只读 schema 查询 RPC，而非智灵复制）；D54 MCP 可视化增删/停用 + 任意工具调用的参数表单/审批/审计；契约弹窗内复制 schema/工具名按钮（本轮未加，避免范围膨胀）。

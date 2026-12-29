@@ -1804,6 +1804,32 @@ test('能力中心标签：渲染 7 个内置包与 MCP 状态；D53 起为无�
     const toolNames = [...mcpCard.querySelectorAll('.cap-tool')].map(node => node.textContent)
     assert.deepEqual(toolNames, ['zhijue_validate', 'zhijue_render'])
 
+    // D55：点 MCP 工具 chip → 契约弹窗显示 inputSchema。
+    mcpCard.querySelector<HTMLButtonElement>('.cap-tool-btn')?.click()
+    const schemaPre = await waitFor(() => {
+      const pre = window.document.querySelector<HTMLElement>('#cap-contract-overlay .cap-schema')
+      return pre && /projectPath/.test(pre.textContent || '') ? pre : null
+    }, 'contract modal shows mcp inputSchema')
+    assert.ok(schemaPre)
+    assert.match(byId(window, 'cap-contract-overlay').querySelector('.cap-modal-title')?.textContent || '', /zhijue_validate/)
+    byId(window, 'cap-contract-overlay').querySelector<HTMLButtonElement>('.cap-modal-close')?.click()
+    await waitFor(() => !window.document.querySelector('#cap-contract-overlay'), 'contract modal closed')
+
+    // D55：阅读说明书按钮 → 只读 guide 工具 → Markdown 渲染。
+    const guideBtn = mcpCard.querySelector<HTMLButtonElement>('.cap-guide-btn')
+    assert.match(guideBtn?.textContent || '', /zhijue_guide/)
+    guideBtn?.click()
+    await waitFor(
+      () => {
+        const md = window.document.querySelector<HTMLElement>('#cap-contract-overlay .cap-modal-md')
+        return md && /FAKE_GUIDE_CONTENT/.test(md.textContent || '') ? md : null
+      },
+      'guide modal renders returned markdown',
+      20000,
+    )
+    byId(window, 'cap-contract-overlay').querySelector<HTMLButtonElement>('.cap-modal-close')?.click()
+    await waitFor(() => !window.document.querySelector('#cap-contract-overlay'), 'guide modal closed')
+
     // 刷新按钮在探测结束后恢复可点。
     await waitFor(
       () => !byId<HTMLButtonElement>(window, 'cap-refresh-btn').disabled,

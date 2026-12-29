@@ -29,10 +29,15 @@ process.stdin.on('data', chunk => {
     const msg = JSON.parse(line);
     if (msg.id === 1) {
       process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { protocolVersion: '2025-06-18', capabilities: {}, serverInfo: { name: 'fake-mcp', version: '1' } } }) + '\\n');
+    } else if (msg.id === 2 && msg.method === 'tools/call') {
+      const text = msg.params && msg.params.name === 'zhijue_guide'
+        ? '# FAKE_GUIDE_CONTENT\\n\\n这是假的智觉导演契约：校验、预览、渲染。'
+        : 'FAKE_TOOL_RESULT';
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: 2, result: { content: [{ type: 'text', text }] } }) + '\\n');
     } else if (msg.id === 2) {
       process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: 2, result: { tools: [
-        { name: 'zhijue_validate', description: 'validate a zhijue project' },
-        { name: 'zhijue_render', description: 'render a zhijue video' },
+        { name: 'zhijue_validate', description: 'validate a zhijue project', inputSchema: { type: 'object', properties: { projectPath: { type: 'string', description: 'script.json 绝对路径' } }, required: ['projectPath'] } },
+        { name: 'zhijue_render', description: 'render a zhijue video', inputSchema: { type: 'object', properties: { quality: { type: 'string', enum: ['draft', 'final'] } } } },
       ] } }) + '\\n');
     }
   }
