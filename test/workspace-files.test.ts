@@ -60,6 +60,30 @@ test('workspace listing sorts directories first, hides .git and rejects paths ou
   }
 })
 
+const ONE_PIXEL_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+
+test('workspace preview inlines verified raster images and rejects disguised files', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'zhixu-workspace-image-'))
+  try {
+    const png = Buffer.from(ONE_PIXEL_PNG_BASE64, 'base64')
+    writeFileSync(join(dir, 'shot.png'), png)
+    const preview = readWorkspaceFile(dir, 'shot.png')
+    assert.equal(preview.binary, true)
+    assert.equal(preview.truncated, false)
+    assert.equal(preview.image?.mediaType, 'image/png')
+    assert.ok(preview.image)
+    assert.equal(Buffer.from(preview.image.dataBase64, 'base64').equals(png), true)
+
+    // Raster extension but non-image bytes must never reach the <img> data path.
+    writeFileSync(join(dir, 'disguised.png'), 'this is plain text, not a png')
+    const fake = readWorkspaceFile(dir, 'disguised.png')
+    assert.equal(fake.image, undefined)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('workspace preview reads text, flags binary files and truncates large files', () => {
   const dir = mkdtempSync(join(tmpdir(), 'zhixu-workspace-read-'))
   try {

@@ -9,7 +9,7 @@ import { loadConfig } from '../src/config.ts'
 import type { ConfigOption, NormalizedEvent } from '../src/protocol.ts'
 import { compactTitle } from '../src/session-manager.ts'
 import { resolveAppVersion } from '../src/version.ts'
-import { connectAttempt, eventSeq, startGateway, TestClient } from './helpers.ts'
+import { connectAttempt, eventSeq, ONE_PIXEL_PNG_BASE64, startGateway, TestClient } from './helpers.ts'
 
 function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms))
@@ -1063,6 +1063,24 @@ test('workspace.tree and workspace.read expose files inside the session workspac
     assert.equal(read.ok, true)
     assert.equal(read.data.text, 'hi zhixu\n')
     assert.equal(read.data.binary, false)
+
+    // D56：栅格图片内联预览；workspace.reveal 在测试环境抑制真实 explorer。
+    process.env.ZHIXU_LING_NO_SHELL = '1'
+    writeFileSync(join(env.workspace, 'src', 'shot.png'), Buffer.from(ONE_PIXEL_PNG_BASE64, 'base64'))
+    const imageRead = await client.request('workspace.read', { sessionId, path: 'src/shot.png' })
+    assert.equal(imageRead.ok, true)
+    assert.equal(imageRead.data.binary, true)
+    assert.equal(imageRead.data.image.mediaType, 'image/png')
+    assert.equal(imageRead.data.image.dataBase64, ONE_PIXEL_PNG_BASE64)
+
+    const reveal = await client.request('workspace.reveal', { sessionId, path: 'src/shot.png' })
+    assert.equal(reveal.ok, true)
+    assert.equal(reveal.data.path, 'src/shot.png')
+    assert.equal(reveal.data.revealed, false, 'explorer launch suppressed under test env')
+
+    const revealOutside = await client.request('workspace.reveal', { sessionId, path: '../../outside.png' })
+    assert.equal(revealOutside.ok, false)
+    assert.equal(revealOutside.error?.code, 'path_outside_workspace')
 
     const created = await client.request('workspace.create', { sessionId, path: 'src/new.txt', kind: 'file' })
     assert.equal(created.ok, true)

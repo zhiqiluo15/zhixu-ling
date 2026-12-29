@@ -6,7 +6,7 @@ import test from 'node:test'
 import { JSDOM } from 'jsdom'
 import WebSocket from 'ws'
 import { beijingDate } from '../src/usage.ts'
-import { startGateway, TestClient, fakeMcpServerDeclaration, type TestEnv } from './helpers.ts'
+import { startGateway, TestClient, fakeMcpServerDeclaration, ONE_PIXEL_PNG_BASE64, type TestEnv } from './helpers.ts'
 
 function fetchPage(port: number): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -1246,6 +1246,8 @@ test('sidebar per-model token panel renders ledger rows and range switching work
 test('file tree creates, edits, renames and deletes workspace entries', async () => {
   const env = await startGateway()
   writeFileSync(join(env.workspace, 'edit.txt'), 'old text\n')
+  writeFileSync(join(env.workspace, 'shot.png'), Buffer.from(ONE_PIXEL_PNG_BASE64, 'base64'))
+  process.env.ZHIXU_LING_NO_SHELL = '1'
   const page = await openPage(env)
   const { window } = page
   window.confirm = () => true
@@ -1366,6 +1368,47 @@ test('file tree creates, edits, renames and deletes workspace entries', async ()
       'deleted file disappears from tree',
     )
     assert.equal(existsSync(join(env.workspace, 'renamed.txt')), false)
+
+    // D56：图片文件可在预览弹窗直接查看；文件行与预览弹窗都有资源管理器定位入口。
+    const shotNode = await waitFor(
+      () => window.document.querySelector<HTMLElement>('.file-node[data-path="shot.png"]'),
+      'seeded image file rendered',
+    )
+    const revealInTree = shotNode.querySelector<HTMLButtonElement>('.file-action[title="在资源管理器中显示"]')
+    assert.ok(revealInTree, 'file row reveal action rendered')
+    revealInTree.click()
+    await waitFor(
+      () => (byId(window, 'toast').textContent || '').includes('资源管理器'),
+      'row reveal WS completes with toast',
+    )
+
+    shotNode.querySelector<HTMLButtonElement>('button.file-row')?.click()
+    const previewImg = await waitFor(
+      () => window.document.querySelector<HTMLImageElement>('#preview-body img.preview-image'),
+      'image preview renders inline',
+    )
+    assert.match(previewImg.src, /^data:image\/png;base64,/)
+    const previewReveal = byId<HTMLButtonElement>(window, 'preview-reveal-btn')
+    assert.equal(previewReveal.hidden, false, 'preview reveal action visible for image')
+    previewReveal.click()
+    await waitFor(
+      () => (byId(window, 'toast').textContent || '').includes('资源管理器'),
+      'preview reveal WS completes with toast',
+    )
+    byId<HTMLButtonElement>(window, 'preview-close').click()
+    await waitFor(() => byId(window, 'preview-layer').hidden, 'preview closed')
+
+    // 工具图片提取兼容 ACP 嵌套/扁平 MCP 形态，并拒绝 SVG 进入 <img>。
+    const extract = (window as unknown as {
+      ZhixuLingUI: { extractToolImages(content: unknown[]): Array<{ src: string }> }
+    }).ZhixuLingUI.extractToolImages
+    const images = extract([
+      { type: 'content', content: { type: 'image', mimeType: 'image/png', data: ONE_PIXEL_PNG_BASE64 } },
+      { type: 'text', text: 'caption' },
+    ])
+    assert.equal(images.length, 1)
+    assert.match(images[0].src, /^data:image\/png;base64,/)
+    assert.equal(extract([{ type: 'image', mimeType: 'image/svg+xml', data: 'PHN2Zz48L3N2Zz4=' }]).length, 0)
   } finally {
     page.close()
     await env.cleanup()

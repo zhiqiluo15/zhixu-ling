@@ -10,7 +10,7 @@ import { ROOT, patchConfigFile, rotateToken, savePermissionMode, type GatewayCon
 import { clearApiKey, clearProviderKey, getCredentialStatus, saveApiKey, saveProviderKey } from './credentials.ts'
 import { restrictDataDirAcl } from './data-acl.ts'
 import { ShellError } from './errors.ts'
-import { openExternalNative, openVaultDocumentNative, validateExternalUrl } from './external-open.ts'
+import { openExternalNative, openVaultDocumentNative, revealPathInExplorer, validateExternalUrl } from './external-open.ts'
 import type { LingFeature } from './features.ts'
 import { checkInstallIntegrity } from './install-integrity.ts'
 import {
@@ -44,6 +44,7 @@ import {
   listWorkspaceDirectory,
   readWorkspaceFile,
   renameWorkspaceEntry,
+  resolveWorkspaceFile,
   writeWorkspaceFile,
   WorkspaceFilesError,
 } from './workspace-files.ts'
@@ -1192,7 +1193,8 @@ export async function createGateway(
         case 'workspace.write':
         case 'workspace.create':
         case 'workspace.rename':
-        case 'workspace.delete': {
+        case 'workspace.delete':
+        case 'workspace.reveal': {
           const sessionId = msg.sessionId
           if (typeof sessionId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(sessionId)) {
             throw new ShellError('bad_request', 'invalid session id')
@@ -1223,6 +1225,11 @@ export async function createGateway(
                 throw new ShellError('bad_request', 'invalid rename payload')
               }
               data = renameWorkspaceEntry(meta.workspace, msg.path, msg.newPath)
+            } else if (msg.type === 'workspace.reveal') {
+              if (typeof msg.path !== 'string') throw new ShellError('bad_request', 'invalid reveal payload')
+              const absPath = resolveWorkspaceFile(meta.workspace, msg.path)
+              const revealed = revealPathInExplorer(absPath)
+              data = { revealed, path: msg.path.replaceAll('\\', '/') }
             } else {
               if (typeof msg.path !== 'string') throw new ShellError('bad_request', 'invalid delete payload')
               data = deleteWorkspaceEntry(meta.workspace, msg.path, { recursive: msg.recursive === true })

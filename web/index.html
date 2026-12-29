@@ -486,6 +486,14 @@
     word-break: break-word; max-height: 240px; overflow: auto;
   }
   .tool-output { background: var(--output-bg); }
+  .tool-images { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+  .tool-image {
+    display: block; max-width: 100%; max-height: 300px; object-fit: contain;
+    border: 1px solid var(--hairline); border-radius: 10px; background: var(--code-bg);
+    cursor: zoom-in; transition: transform .16s ease, box-shadow .16s ease;
+  }
+  .tool-image:hover { box-shadow: var(--shadow-float); transform: translateY(-1px); }
+  .tool-card.has-images .tool-body { min-width: min(560px, 72vw); }
   .note { font-size: 12.5px; color: var(--ink-2); background: var(--accent-soft); border: 1px solid var(--accent-line); border-radius: 10px; padding: 8px 12px; max-width: 46rem; }
   .note.muted { color: var(--muted); background: rgba(0, 0, 0, 0.04); border-color: transparent; }
   .error-box {
@@ -581,6 +589,31 @@
   }
   .preview-md { padding: 14px 18px; line-height: 1.7; white-space: normal; }
   .preview-note { padding: 14px; color: var(--muted); font-size: 12.5px; }
+  .preview-image {
+    display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; border-radius: 8px;
+    cursor: zoom-in; background:
+      repeating-conic-gradient(rgba(0,0,0,.045) 0% 25%, transparent 0% 50%) 0 0 / 18px 18px;
+  }
+  .file-action.file-action-icon { display: inline-flex; align-items: center; justify-content: center; padding: 2px 5px; }
+  .file-action.file-action-icon svg { display: block; }
+  #image-lightbox {
+    position: fixed; inset: 0; z-index: 60; padding: 34px;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(24, 19, 14, .72); backdrop-filter: blur(8px);
+    animation: cap-overlay-in .16s ease;
+  }
+  #image-lightbox[hidden] { display: none; }
+  #image-lightbox img {
+    max-width: min(96vw, 1680px); max-height: 92vh; border-radius: 12px;
+    box-shadow: 0 28px 70px rgba(0, 0, 0, .45); background: #fff; object-fit: contain;
+  }
+  #image-lightbox-close {
+    position: absolute; top: 18px; right: 24px; width: 38px; height: 38px; border: 0; border-radius: 50%;
+    background: rgba(255, 255, 255, .14); color: #fff; font-size: 22px; line-height: 1; cursor: pointer;
+    transition: background .15s ease;
+  }
+  #image-lightbox-close:hover { background: rgba(255, 255, 255, .28); }
+  @media (prefers-reduced-motion: reduce) { #image-lightbox { animation: none; } .tool-image { transition: none; } }
   .preview-editor {
     display: block; width: 100%; min-height: 54vh; margin: 0; padding: 12px 14px; border: 0; outline: none; resize: vertical;
     background: transparent; color: var(--ink); font-family: var(--mono); font-size: 12px; line-height: 1.55; white-space: pre;
@@ -1242,6 +1275,7 @@
         <div id="preview-path" class="preview-path"></div>
       </div>
       <div class="preview-actions">
+        <button id="preview-reveal-btn" class="ghost" type="button" hidden>在文件夹中显示</button>
         <button id="preview-edit-btn" class="ghost" type="button" hidden>编辑</button>
         <button id="preview-save-btn" class="primary" type="button" hidden>保存</button>
         <button id="preview-cancel-edit-btn" class="ghost" type="button" hidden>取消编辑</button>
@@ -1251,6 +1285,11 @@
     </div>
     <div id="preview-body" class="preview-body"></div>
   </div>
+</div>
+
+<div id="image-lightbox" hidden role="dialog" aria-modal="true" aria-label="图片大图预览">
+  <button id="image-lightbox-close" type="button" aria-label="关闭图片预览">×</button>
+  <img id="image-lightbox-img" alt="放大预览的图片">
 </div>
 
 <div id="toast" hidden></div>
@@ -1289,6 +1328,7 @@
     fileTreeToken: 0,
     previewToken: 0,
     previewData: null,
+    previewSessionId: null,
     previewRaw: false,
     previewEdit: null,
     previewDirty: false,
@@ -1872,6 +1912,35 @@
         else row.collapse();
       });
     } else {
+      const revealBtn = document.createElement('button');
+      revealBtn.type = 'button';
+      revealBtn.className = 'file-action file-action-icon';
+      revealBtn.title = '在资源管理器中显示';
+      revealBtn.setAttribute('aria-label', '在资源管理器中显示');
+      const folderSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      folderSvg.setAttribute('viewBox', '0 0 16 16');
+      folderSvg.setAttribute('width', '13');
+      folderSvg.setAttribute('height', '13');
+      folderSvg.setAttribute('fill', 'none');
+      folderSvg.setAttribute('stroke', 'currentColor');
+      folderSvg.setAttribute('stroke-width', '1.4');
+      folderSvg.setAttribute('stroke-linecap', 'round');
+      folderSvg.setAttribute('stroke-linejoin', 'round');
+      const folderPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      folderPath.setAttribute('d', 'M1.8 4.6A1.1 1.1 0 0 1 2.9 3.5h2.5l1.15 1.35h6.55a1.1 1.1 0 0 1 1.1 1.1V11.4a1.1 1.1 0 0 1-1.1 1.1H2.9a1.1 1.1 0 0 1-1.1-1.1V4.6Z');
+      folderSvg.append(folderPath);
+      revealBtn.append(folderSvg);
+      revealBtn.addEventListener('click', event => {
+        event.stopPropagation();
+        void (async () => {
+          try {
+            const result = await request('workspace.reveal', { sessionId, path: rel });
+            toast(result.revealed ? '已在资源管理器中定位文件' : '当前环境不弹出资源管理器');
+          } catch (error) {
+            toast('打开失败：' + (error && error.message ? error.message : String(error)));
+          }
+        })();
+      });
       const editBtn = el('button', 'file-action', '改');
       editBtn.type = 'button';
       editBtn.title = '编辑文件';
@@ -1893,7 +1962,7 @@
         event.stopPropagation();
         void deleteEntry(sessionId, rel, 'file', entry.name);
       });
-      actions.append(editBtn, renameBtn, deleteBtn);
+      actions.append(revealBtn, editBtn, renameBtn, deleteBtn);
       btn.addEventListener('click', () => void openPreview(sessionId, rel));
     }
 
@@ -2025,6 +2094,7 @@
   function updatePreviewActions() {
     const data = state.previewData;
     const editing = !!state.previewEdit;
+    $('preview-reveal-btn').hidden = !data || !data.path;
     $('preview-edit-btn').hidden = editing || !data || data.binary || state.previewSaving;
     $('preview-save-btn').hidden = !editing;
     $('preview-save-btn').disabled = state.previewSaving || !state.previewDirty;
@@ -2068,7 +2138,18 @@
       return;
     }
     if (data.binary) {
-      body.replaceChildren(el('div', 'preview-note', '二进制文件，不支持文本预览或编辑'));
+      if (data.image && data.image.dataBase64) {
+        const img = document.createElement('img');
+        img.className = 'preview-image';
+        img.alt = data.path;
+        img.src = 'data:' + data.image.mediaType + ';base64,' + data.image.dataBase64;
+        img.addEventListener('click', () => openImageLightbox(img.src, data.path));
+        body.replaceChildren(img);
+      } else {
+        body.replaceChildren(el('div', 'preview-note', data.size > 10 * 1024 * 1024
+          ? '图片超过 10 MB，无法在此预览；可点右上角「在文件夹中显示」用系统看图器打开。'
+          : '二进制文件，不支持文本预览或编辑；可点右上角「在文件夹中显示」。'));
+      }
       return;
     }
     if (isMarkdownPath(data.path) && !state.previewRaw) {
@@ -2104,6 +2185,7 @@
     const body = $('preview-body');
     const pathEl = $('preview-path');
     state.previewData = null;
+    state.previewSessionId = sessionId;
     state.previewRaw = false;
     state.previewEdit = null;
     state.previewDirty = false;
@@ -2172,6 +2254,7 @@
     if (!force && state.previewEdit && state.previewDirty && !window.confirm('有未保存的修改，确定关闭？')) return false;
     state.previewToken++;
     state.previewData = null;
+    state.previewSessionId = null;
     state.previewRaw = false;
     state.previewEdit = null;
     state.previewDirty = false;
@@ -2180,6 +2263,31 @@
     $('preview-body').replaceChildren();
     updatePreviewActions();
     return true;
+  }
+
+  function onImageLightboxKey(event) {
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      closeImageLightbox();
+    }
+  }
+
+  function openImageLightbox(src, alt = '图片预览') {
+    const layer = $('image-lightbox');
+    const img = $('image-lightbox-img');
+    img.src = src;
+    img.alt = alt;
+    layer.hidden = false;
+    document.addEventListener('keydown', onImageLightboxKey, true);
+    $('image-lightbox-close').focus();
+  }
+
+  function closeImageLightbox() {
+    const layer = $('image-lightbox');
+    if (layer.hidden) return;
+    layer.hidden = true;
+    $('image-lightbox-img').src = '';
+    document.removeEventListener('keydown', onImageLightboxKey, true);
   }
 
   function handleMessage(msg) {
@@ -3243,11 +3351,68 @@
         parts.push(item.content.text);
       } else if (item && item.type === 'text' && typeof item.text === 'string') {
         parts.push(item.text);
-      } else if (item && item.type === 'content') {
+      } else if (item && item.type === 'content' && item.content && item.content.type !== 'image') {
         parts.push(JSON.stringify(item.content));
       }
     }
     return parts.join('\n');
+  }
+
+  const TOOL_IMAGE_MIME = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+  const MAX_TOOL_IMAGE_BASE64 = 14_000_000;
+
+  function sniffImageMimeFromBase64(data) {
+    const head = String(data || '').slice(0, 16);
+    if (head.startsWith('iVBOR')) return 'image/png';
+    if (head.startsWith('/9j/')) return 'image/jpeg';
+    if (head.startsWith('R0lGOD')) return 'image/gif';
+    if (head.startsWith('UklGR')) return 'image/webp';
+    return '';
+  }
+
+  function toolImageKey(image) {
+    return image.mime + ':' + image.data.length + ':' + image.data.slice(0, 48);
+  }
+
+  function pushToolImage(out, seen, data, mime) {
+    if (typeof data !== 'string' || data.length < 64 || data.length > MAX_TOOL_IMAGE_BASE64) return;
+    let resolvedMime = String(mime || '').toLowerCase();
+    if (!TOOL_IMAGE_MIME.has(resolvedMime)) resolvedMime = sniffImageMimeFromBase64(data);
+    // SVG (image/svg+xml) and unknown payloads never enter the <img> path.
+    if (!TOOL_IMAGE_MIME.has(resolvedMime)) return;
+    const image = { mime: resolvedMime, data, src: 'data:' + resolvedMime + ';base64,' + data };
+    const key = toolImageKey(image);
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(image);
+  }
+
+  /** Extract raster image blocks from ACP nested content and flat MCP image blocks. */
+  function extractToolImages(content) {
+    const images = [];
+    const seen = new Set();
+    if (!Array.isArray(content)) return images;
+    for (const item of content) {
+      if (!item || typeof item !== 'object') continue;
+      if (item.type === 'image') {
+        pushToolImage(images, seen, item.data, item.mimeType || item.mediaType);
+      } else if (item.type === 'content' && item.content && typeof item.content === 'object' && item.content.type === 'image') {
+        pushToolImage(images, seen, item.content.data, item.content.mimeType || item.content.mediaType);
+      }
+    }
+    return images;
+  }
+
+  function mergeToolImages(existing, incoming) {
+    const merged = Array.isArray(existing) ? existing.slice() : [];
+    const seen = new Set(merged.map(toolImageKey));
+    for (const image of incoming || []) {
+      const key = toolImageKey(image);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(image);
+    }
+    return merged;
   }
 
   function formatInput(input) {
@@ -3608,7 +3773,7 @@
         const key = 'tool:' + event.toolCallId;
         let block = byKey.get(key);
         if (!block) {
-          block = { key, kind: 'tool', id: event.toolCallId, name: event.name, input: event.input, status: event.status, output: '', startTs: ts, endTs: isTerminal(event.status) ? ts : null };
+          block = { key, kind: 'tool', id: event.toolCallId, name: event.name, input: event.input, status: event.status, output: '', images: [], startTs: ts, endTs: isTerminal(event.status) ? ts : null };
           byKey.set(key, block);
           blocks.push(block);
         } else {
@@ -3622,7 +3787,7 @@
         const key = 'tool:' + event.toolCallId;
         let block = byKey.get(key);
         if (!block) {
-          block = { key, kind: 'tool', id: event.toolCallId, name: '（未知工具）', input: null, status: event.status, output: '', startTs: null, endTs: null };
+          block = { key, kind: 'tool', id: event.toolCallId, name: '（未知工具）', input: null, status: event.status, output: '', images: [], startTs: null, endTs: null };
           byKey.set(key, block);
           blocks.push(block);
         }
@@ -3630,6 +3795,8 @@
         if (isTerminal(event.status)) block.endTs = ts;
         const text = extractToolText(event.content);
         if (text) block.output = text;
+        const images = extractToolImages(event.content);
+        if (images.length) block.images = mergeToolImages(block.images, images);
       } else if (event.type === 'note') {
         blocks.push({ key: 'e' + entry.seq, kind: 'note', text: event.text, muted: false });
       } else if (event.type === 'error') {
@@ -3903,7 +4070,10 @@
     }
     if (block.kind === 'tool') {
       const card = document.createElement('details');
-      card.className = 'tool-card ' + (block.status || '');
+      const toolImages = Array.isArray(block.images) ? block.images : [];
+      card.className = 'tool-card ' + (block.status || '') + (toolImages.length ? ' has-images' : '');
+      // Image results are the substantive output (e.g. read_image/preview frames): open those cards by default.
+      if (toolImages.length) card.open = true;
       const head = document.createElement('summary');
       head.className = 'tool-head';
       head.append(toolIcon(block.name));
@@ -3935,6 +4105,19 @@
         body.append(el('pre', 'tool-input', formatInput(block.input)));
       }
       if (block.output) body.append(el('pre', 'tool-output', displayToolOutput(block.name, block.output)));
+      if (toolImages.length) {
+        const imageWrap = el('div', 'tool-images');
+        for (const image of toolImages.slice(0, 6)) {
+          const img = document.createElement('img');
+          img.className = 'tool-image';
+          img.loading = 'lazy';
+          img.src = image.src;
+          img.alt = '工具返回的图片';
+          img.addEventListener('click', () => openImageLightbox(image.src, '工具返回的图片'));
+          imageWrap.append(img);
+        }
+        body.append(imageWrap);
+      }
       card.append(body);
       return card;
     }
@@ -5619,6 +5802,21 @@
     if (state.sidebarTab === 'files') void beginCreate(state.currentId, '', 'directory');
   });
   $('preview-close').addEventListener('click', () => closePreview());
+  $('preview-reveal-btn').addEventListener('click', async () => {
+    const data = state.previewData;
+    const sessionId = state.previewSessionId || state.currentId;
+    if (!data || !data.path || !sessionId) return;
+    try {
+      const result = await request('workspace.reveal', { sessionId, path: data.path });
+      toast(result.revealed ? '已在资源管理器中定位文件' : '当前环境不弹出资源管理器');
+    } catch (error) {
+      toast('打开失败：' + (error && error.message ? error.message : String(error)));
+    }
+  });
+  $('image-lightbox-close').addEventListener('click', closeImageLightbox);
+  $('image-lightbox').addEventListener('click', event => {
+    if (event.target === $('image-lightbox')) closeImageLightbox();
+  });
   $('preview-edit-btn').addEventListener('click', () => {
     if (state.previewData && state.currentId) void enterPreviewEdit(state.currentId, state.previewData.path, state.previewToken);
   });
@@ -5816,6 +6014,7 @@
     request,
     toast,
     markdownToFragment,
+    extractToolImages,
     onHello(callback) {
       helloListeners.push(callback);
       if (lastHello) {

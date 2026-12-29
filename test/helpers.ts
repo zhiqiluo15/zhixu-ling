@@ -10,6 +10,10 @@ import type { McpServerDeclaration } from '../src/mcp.ts'
 
 export const FAKE_ACP_BIN = resolve(ROOT, 'support', 'fake-acp.mjs')
 
+/** A real 1x1 transparent PNG, shared by image-preview/tool-image tests. */
+export const ONE_PIXEL_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+
 /**
  * 最小 MCP stdio JSON-RPC 夹具（node -e 内联脚本，无额外文件）：
  * 响应 initialize 与 tools/list，返回 zhijue_validate/zhijue_render 两个工具。

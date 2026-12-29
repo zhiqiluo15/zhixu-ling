@@ -104,7 +104,7 @@ export async function openVaultDocumentNative(absPath: string, vaultRoot: string
     await openLocalPathNative(absPath)
   } catch (error) {
     if (process.platform === 'win32') {
-      revealInExplorer(absPath)
+      revealPathInExplorer(absPath)
       return
     }
     throw error
@@ -114,20 +114,26 @@ export async function openVaultDocumentNative(absPath: string, vaultRoot: string
 /**
  * Reveal a file in Explorer with its name selected. `explorer.exe` commonly exits
  * with code 1 even on success, so this is intentionally fire-and-forget.
+ * Returns false when the shell launch is suppressed (tests/non-Windows).
  */
-function revealInExplorer(absPath: string): void {
+export function revealPathInExplorer(absPath: string): boolean {
+  if (process.env.ZHIXU_LING_NO_SHELL === '1' || process.platform !== 'win32') return false
   try {
-    const child = spawn('explorer.exe', [`/select,${absPath}`], {
+    // /select,"<path>" must be a single verbatim argument with embedded quotes.
+    const child = spawn('explorer.exe', [`/select,"${absPath}"`], {
       detached: true,
       stdio: 'ignore',
       windowsHide: true,
+      windowsVerbatimArguments: true,
     })
     child.once('error', () => {
       /* no further fallback: the WS caller already treats the association failure as reported */
     })
     child.unref()
+    return true
   } catch {
     /* best-effort final fallback */
+    return false
   }
 }
 

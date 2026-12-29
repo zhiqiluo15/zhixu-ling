@@ -89,6 +89,7 @@ export type ClientMessage =
   | { type: 'workspace.create'; reqId?: string; sessionId: string; path: string; kind: 'file' | 'directory' }
   | { type: 'workspace.rename'; reqId?: string; sessionId: string; path: string; newPath: string }
   | { type: 'workspace.delete'; reqId?: string; sessionId: string; path: string; recursive?: boolean }
+  | { type: 'workspace.reveal'; reqId?: string; sessionId: string; path: string }
   | { type: 'ui.openExternal'; reqId?: string; url: string }
   | { type: 'ui.reload'; reqId?: string }
   | { type: 'session.create'; reqId?: string; workspace: string }

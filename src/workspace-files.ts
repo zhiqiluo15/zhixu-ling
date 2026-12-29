@@ -1,8 +1,10 @@
 import {
   closeSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   openSync,
+  readFileSync,
   readSync,
   readdirSync,
   renameSync,
@@ -12,7 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 /** Files shown per directory listing; larger directories report `truncated`. */
 const MAX_ENTRIES = 500
@@ -20,6 +22,16 @@ const MAX_ENTRIES = 500
 export const MAX_PREVIEW_BYTES = 256 * 1024
 /** Editor loads and saves at most this many UTF-8 bytes. */
 export const MAX_EDIT_BYTES = 2 * 1024 * 1024
+/** Inline image preview reads at most this many bytes (matches pasted-image cap). */
+export const MAX_IMAGE_PREVIEW_BYTES = 10 * 1024 * 1024
+
+const IMAGE_EXTENSION_MEDIA_TYPES: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+}
 /** Hidden version-control metadata is never listed. */
 const HIDDEN_NAMES = new Set(['.git'])
 const WINDOWS_RESERVED_NAMES = new Set([
@@ -57,6 +69,8 @@ export interface WorkspaceFilePreview {
   binary: boolean
   truncated: boolean
   text?: string
+  /** Present for verified raster images small enough to inline as a data URL. */
+  image?: { mediaType: string; dataBase64: string }
 }
 
 export interface WorkspaceWriteResult {
@@ -182,6 +196,28 @@ function looksBinary(buffer: Buffer): boolean {
   return suspicious / sample.length > 0.1
 }
 
+/** Verify raster magic bytes so a renamed script cannot reach the <img> path. */
+function sniffImageMediaType(buffer: Buffer): string | null {
+  if (buffer.length >= 8 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
+    return 'image/png'
+  }
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return 'image/jpeg'
+  }
+  if (buffer.length >= 6 && buffer[0] === 0x47 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x38) {
+    return 'image/gif'
+  }
+  if (
+    buffer.length >= 12
+    && buffer[0] === 0x52 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x46
+    && buffer[8] === 0x57 && buffer[9] === 0x45 && buffer[10] === 0x42 && buffer[11] === 0x50
+  ) {
+    return 'image/webp'
+  }
+  // No recognized raster magic: callers fall back to text/binary handling.
+  return null
+}
+
 /** Read a text preview of one workspace file (first MAX_PREVIEW_BYTES by default). */
 export function readWorkspaceFile(
   workspace: string,
@@ -197,6 +233,23 @@ export function readWorkspaceFile(
     throw new WorkspaceFilesError('not_found', `文件不存在：${rel}`)
   }
   if (!info.isFile()) throw new WorkspaceFilesError('not_file', '不是文件')
+  // Small raster images are inlined as base64 after magic-byte verification;
+  // oversized or mismatched-extension files fall through to binary/text handling.
+  const claimedImageType = IMAGE_EXTENSION_MEDIA_TYPES[extname(rel).toLowerCase()]
+  if (claimedImageType && info.size > 0 && info.size <= MAX_IMAGE_PREVIEW_BYTES) {
+    const imageBuffer = readFileSync(abs)
+    const mediaType = sniffImageMediaType(imageBuffer)
+    if (mediaType) {
+      return {
+        path: rel,
+        size: info.size,
+        mtimeMs: info.mtimeMs,
+        truncated: false,
+        binary: true,
+        image: { mediaType, dataBase64: imageBuffer.toString('base64') },
+      }
+    }
+  }
   const maxBytes = options.full ? MAX_EDIT_BYTES : MAX_PREVIEW_BYTES
   if (options.full && info.size > MAX_EDIT_BYTES) {
     throw new WorkspaceFilesError('file_too_large', `文件超过 ${MAX_EDIT_BYTES / 1024 / 1024} MB 编辑上限`)
@@ -217,6 +270,16 @@ export function readWorkspaceFile(
     return { ...base, binary: true }
   }
   return { ...base, binary: false, text: slice.toString('utf8') }
+}
+
+/** Resolve an existing workspace file to an absolute path for shell reveal. */
+export function resolveWorkspaceFile(workspace: string, relPath: string): string {
+  const normalized = requireNonEmptyPath(relPath)
+  const { abs } = resolveInsideWorkspace(workspace, normalized)
+  if (!existsSync(abs) || !statSync(abs).isFile()) {
+    throw new WorkspaceFilesError('not_found', `文件不存在：${normalized}`)
+  }
+  return abs
 }
 
 /** Atomically save a text file after an optional optimistic-concurrency check. */
