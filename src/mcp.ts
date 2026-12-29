@@ -10,10 +10,14 @@ export interface McpNameValue {
   value: string
 }
 
-/** ACP 线缆上的 MCP Server 声明：stdio 形态不带 `type`（底座只认缺省 type 或 `type:'http'`）。 */
+/**
+ * ACP 线缆上的 MCP Server 声明：stdio 形态不带 `type`（底座只认缺省 type 或 `type:'http'`）。
+ * 注意 args/env/headers 必须始终是数组（无值时给 []）：ACP SDK 1.4.0 的 zod schema
+ * 把它们列为必填，缺字段的条目会在入站解析时被静默丢弃（D50 真机事故）。
+ */
 export type McpServerDeclaration =
-  | { name: string; command: string; args?: string[]; env?: McpNameValue[] }
-  | { name: string; type: 'http'; url: string; headers?: McpNameValue[] }
+  | { name: string; command: string; args: string[]; env: McpNameValue[] }
+  | { name: string; type: 'http'; url: string; headers: McpNameValue[] }
 
 function failAt(index: number, message: string): never {
   throw new Error(`invalid config mcpServers[${index}]: ${message}`)
@@ -77,20 +81,15 @@ export function normalizeMcpServers(raw: unknown, configDir: string): McpServerD
       if (typeof s.command !== 'string' || !s.command.trim()) failAt(index, 'stdio server 必须有非空 command')
       const command = isAbsolute(s.command) ? s.command : resolve(configDir, s.command)
 
-      let args: string[] | undefined
+      let args: string[] = []
       if (s.args !== undefined) {
         if (!Array.isArray(s.args) || s.args.some(a => typeof a !== 'string')) {
           failAt(index, 'args 必须是字符串数组')
         }
-        if (s.args.length) args = [...(s.args as string[])]
+        args = [...(s.args as string[])]
       }
-      const env = toNameValueEntries(s.env, 'env', index)
-      return {
-        name: s.name,
-        command,
-        ...(args ? { args } : {}),
-        ...(env ? { env } : {}),
-      }
+      const env = toNameValueEntries(s.env, 'env', index) ?? []
+      return { name: s.name, command, args, env }
     }
 
     if (s.type === 'http') {
@@ -102,13 +101,8 @@ export function normalizeMcpServers(raw: unknown, configDir: string): McpServerD
         failAt(index, 'url 不是合法的绝对 URL')
       }
       if (url.protocol !== 'http:' && url.protocol !== 'https:') failAt(index, 'url 仅允许 http/https 协议')
-      const headers = toNameValueEntries(s.headers, 'headers', index)
-      return {
-        name: s.name,
-        type: 'http',
-        url: s.url,
-        ...(headers ? { headers } : {}),
-      }
+      const headers = toNameValueEntries(s.headers, 'headers', index) ?? []
+      return { name: s.name, type: 'http', url: s.url, headers }
     }
 
     failAt(index, `不支持的 type: ${JSON.stringify(s.type)}（仅支持缺省/stdio 与 http）`)

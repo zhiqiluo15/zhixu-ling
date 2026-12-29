@@ -22,7 +22,7 @@ test('normalizeMcpServers: 非数组与非对象项在加载时直接报错', ()
   assert.throws(() => normalizeMcpServers(['x'], tmpdir()), /必须是对象/)
 })
 
-test('normalizeMcpServers: stdio 最小声明，相对 command 相对 configDir 解析为绝对路径并剥掉 type', () => {
+test('normalizeMcpServers: stdio 最小声明补全 ACP SDK 必填的空 args/env 数组，command 解析为绝对路径并剥掉 type（D50）', () => {
   const dir = tmpDir()
   try {
     const out = normalizeMcpServers([{ name: 'zhijue', command: 'node' }], dir)
@@ -30,11 +30,16 @@ test('normalizeMcpServers: stdio 最小声明，相对 command 相对 configDir 
     const server = out[0]
     assert.equal(server.name, 'zhijue')
     assert.equal('type' in server, false)
-    if (!('command' in server)) throw new Error('应为 stdio 声明')
-    assert.equal(server.command, resolve(dir, 'node'))
+    assert.deepEqual(server, {
+      name: 'zhijue',
+      command: resolve(dir, 'node'),
+      args: [],
+      env: [],
+    })
     assert.equal(server.command, join(dir, 'node'))
-    assert.equal(server.args, undefined)
-    assert.equal(server.env, undefined)
+    // ACP SDK 1.4.0 的 zMcpServerStdio 要求 args/env 都是数组；省略会在入站 schema
+    // 解析时被静默丢弃（真机表现为 session/new 成功但 mcpServers 变空数组、server 不启动）。
+    assert.ok(Array.isArray(server.args) && Array.isArray(server.env))
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -115,6 +120,11 @@ test('normalizeMcpServers: http 声明校验 URL 与 headers，仅允许 http/ht
     url: 'https://127.0.0.1:9000/mcp',
     headers: [{ name: 'X_T', value: 't' }],
   })
+  // 无 headers 时也必须输出空数组（与 stdio 的 args/env 同理，D50）。
+  assert.deepEqual(
+    normalizeMcpServers([{ name: 'r2', type: 'http', url: 'http://127.0.0.1:9/mcp' }], tmpdir())[0],
+    { name: 'r2', type: 'http', url: 'http://127.0.0.1:9/mcp', headers: [] },
+  )
   assert.throws(
     () => normalizeMcpServers([{ name: 'r', type: 'http', url: 'ftp://x' }], tmpdir()),
     /仅允许 http\/https/,
@@ -168,7 +178,7 @@ function capturingProcess(): CapturingAcp {
 test('AcpProcess.newSession 透传 mcpServers，缺省为 []', async () => {
   const p = capturingProcess()
   const servers: McpServerDeclaration[] = [
-    { name: 'zhijue', command: join(tmpdir(), 'zhijue-mcp.cmd'), args: ['--stdio'] },
+    { name: 'zhijue', command: join(tmpdir(), 'zhijue-mcp.cmd'), args: ['--stdio'], env: [] },
   ]
   await p.newSession('T:\\workspace', servers)
   assert.equal(p.calls[0].method, 'session/new')
@@ -181,7 +191,7 @@ test('AcpProcess.newSession 透传 mcpServers，缺省为 []', async () => {
 test('AcpProcess.resumeSession 透传 mcpServers，缺省为 []', async () => {
   const p = capturingProcess()
   const servers: McpServerDeclaration[] = [
-    { name: 'remote', type: 'http', url: 'http://127.0.0.1:9/mcp' },
+    { name: 'remote', type: 'http', url: 'http://127.0.0.1:9/mcp', headers: [] },
   ]
   await p.resumeSession('sess-1', 'T:\\workspace', servers)
   assert.equal(p.calls[0].method, 'session/resume')

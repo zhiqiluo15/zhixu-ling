@@ -293,6 +293,7 @@ describe('prompt-contract 全局装配校验与安全底线接线', () => {
     assert.equal(resolveContextKey('sandbox:policy'), 'safety.sandbox-mode')
     assert.equal(resolveContextKey('working-directory:current'), 'runtime.working-directory')
     assert.equal(resolveContextKey('tool:subagent:depth'), 'runtime.subagent-context')
+    assert.equal(resolveSectionKey('mcp-resource-servers'), 'runtime.mcp-resource-servers')
     assert.equal(resolveSectionKey('harness:identity'), undefined)
     assert.equal(resolveContextKey('unknown:context'), undefined)
     assert.throws(
@@ -328,6 +329,26 @@ describe('prompt-contract 全局装配校验与安全底线接线', () => {
     assert.ok(result.keyTokens['tools.rules'] > 0)
     assert.ok(result.keyTokens['safety.sandbox-mode'] > 0)
     assert.ok(result.measurement.totalTokens > 0)
+  })
+
+  it('MCP 资源服务器段（dsh-mcp-resources 注入）登记到 runtime 键：真实形态通过，超 256 token 预算失败', () => {
+    // D50 真机：首个 stdio MCP server 接通后 dsh-mcp-resources 注入该固定前缀段，
+    // 未登记时装配 fail-closed（unregistered prompt section "mcp-resource-servers"）。
+    const realShape = {
+      sections: [{
+        name: 'mcp-resource-servers',
+        text: '## MCP resource servers\n\nUse list_mcp_resources, list_mcp_resource_templates, or read_mcp_resource with one of these names as the server argument: ["zhijue"].',
+      }],
+    }
+    const result = validatePromptAssembly(realShape)
+    assert.ok(result.keyTokens['runtime.mcp-resource-servers'] > 0)
+    assert.ok(result.keyTokens['runtime.mcp-resource-servers'] <= 256)
+    assert.throws(
+      () => validatePromptAssembly({
+        sections: [{ name: 'mcp-resource-servers', text: 'M'.repeat(1100) }],
+      }),
+      /prompt key "runtime\.mcp-resource-servers" exceeds token budget/,
+    )
   })
 
   it('工具规则跨 section 合计超 800 tokens、宿主 section 无预算或超预算、安全底线缺位/形状异常都失败', () => {

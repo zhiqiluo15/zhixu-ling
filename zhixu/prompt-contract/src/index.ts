@@ -95,6 +95,10 @@ export const PROMPT_OWNERSHIP: Readonly<Record<string, PromptKeyDescriptor>> = {
     key: 'runtime.subagent-context', owner: 'runtime', priority: 46, trust: 'application-state', cacheClass: 'volatile',
     tokenBudget: 160, userOverridable: false, description: '运行时上下文：子代理委派/身份说明',
   },
+  'runtime.mcp-resource-servers': {
+    key: 'runtime.mcp-resource-servers', owner: 'runtime', priority: 47, trust: 'application-state', cacheClass: 'volatile',
+    tokenBudget: 256, userOverridable: false, description: '运行时上下文：dsh-mcp-resources 注入的已连接 MCP server 资源清单',
+  },
   'org.policy': {
     key: 'org.policy', owner: 'org', priority: 50, trust: 'org-policy', cacheClass: 'stable',
     tokenBudget: 512, userOverridable: false, description: '预留组织策略槽（B 端 admin，未实现）',
@@ -279,6 +283,7 @@ export const SECTION_KEY_MAP: Readonly<Record<string, string>> = {
   'zhixu:org-policy': 'org.policy',
   'deployment:persona-suffix': 'deployment.persona-suffix',
   'zhixu:user-persona-suffix': 'deployment.persona-suffix',
+  'mcp-resource-servers': 'runtime.mcp-resource-servers',
 }
 
 export const CONTEXT_KEY_MAP: Readonly<Record<string, string>> = {
