@@ -813,8 +813,26 @@
   .mu-seg-btn + .mu-seg-btn { border-left: 1px solid var(--accent-line); }
   .mu-seg-btn:hover { color: var(--accent); }
   .mu-seg-btn.active { background: var(--accent); color: var(--mark-ink); }
-  .model-usage-list { display: flex; flex-direction: column; gap: 5px; }
-  .mu-row { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 9px; background: var(--card-bg); border: 1px solid var(--hairline); cursor: default; }
+  .mu-list-wrap { min-width: 0; }
+  /* 固定 4 张模型卡的视窗：行高以 42px 兜底，JS 挂载后按实测行高校准；超出只在列表内部滚动，右栏整体不再被拉长 */
+  .model-usage-list {
+    --mu-gap: 5px;
+    --mu-row-h: 42px;
+    display: flex; flex-direction: column; gap: var(--mu-gap);
+    max-height: calc(var(--mu-row-h) * 4 + var(--mu-gap) * 3);
+    overflow-y: auto; overscroll-behavior: contain;
+    scrollbar-width: thin; scrollbar-color: var(--hairline-strong) transparent;
+    scroll-snap-type: y proximity;
+  }
+  .model-usage-list::-webkit-scrollbar { width: 6px; }
+  .model-usage-list::-webkit-scrollbar-track { background: transparent; }
+  .model-usage-list::-webkit-scrollbar-thumb { background: var(--hairline-strong); border-radius: 999px; }
+  .model-usage-list::-webkit-scrollbar-thumb:hover { background: var(--faint); }
+  /* 滚动方向上还有内容时，对应边缘渐隐提示（class 由 JS 按滚动位置切换） */
+  .mu-list-wrap.can-up .model-usage-list { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px); mask-image: linear-gradient(to bottom, transparent 0, #000 16px); }
+  .mu-list-wrap.can-down .model-usage-list { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent 100%); mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent 100%); }
+  .mu-list-wrap.can-up.can-down .model-usage-list { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%); }
+  .mu-row { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 9px; background: var(--card-bg); border: 1px solid var(--hairline); cursor: default; scroll-snap-align: start; }
   .mu-row-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .mu-dot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }
   .mu-name { flex: 1; min-width: 0; font-size: 11.5px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -963,7 +981,9 @@
               <button type="button" class="mu-seg-btn active" data-days="0">全部</button>
             </div>
           </div>
-          <div id="model-usage-list" class="model-usage-list"><div class="mu-empty">加载中…</div></div>
+          <div class="mu-list-wrap" id="model-usage-wrap">
+            <div id="model-usage-list" class="model-usage-list"><div class="mu-empty">加载中…</div></div>
+          </div>
           <div class="mu-foot" title="Token 为网关从每次模型响应的用量事件逐次累计并按会话+序号去重，可与历史事件对账；仅含经智灵网关的调用，不含其他客户端/官网消耗。缓存读是输入侧的命中缓存 Token；费用按内置价目估算，非实际扣费。">本机网关累计 · 缓存读计入输入侧 · 金额为估算</div>
         </div>
       </div>
@@ -1468,9 +1488,10 @@
     const rows = data.rows || [];
     if (!rows.length) {
       list.append(el('div', 'mu-empty', modelUsageDays === 1 ? '今天还没有经网关的模型调用' : '所选范围内暂无模型调用记录'));
+      updateModelUsageEdges();
       return;
     }
-    for (const row of rows.slice(0, 8)) {
+    for (const row of rows) {
       const cacheRatio = row.inputSideTokens > 0 ? Math.round((row.cacheReadTokens || 0) * 100 / row.inputSideTokens) : 0;
       const card = el('div', 'mu-row');
       const top = el('div', 'mu-row-top');
@@ -1491,7 +1512,29 @@
       ].join('\n');
       list.append(card);
     }
-    if (rows.length > 8) list.append(el('div', 'mu-empty', `另有 ${rows.length - 8} 个模型未展开`));
+    fitModelUsageList();
+    updateModelUsageEdges();
+  }
+
+  const MODEL_USAGE_VISIBLE_ROWS = 4;
+
+  /** 按真实行高把列表视窗校准为恰好 4 张卡；jsdom 等无布局环境 offsetHeight=0，保留 CSS 兜底高度。 */
+  function fitModelUsageList() {
+    const list = $('model-usage-list');
+    if (!list) return;
+    const first = list.querySelector('.mu-row');
+    if (!first || !(first.offsetHeight > 0)) return;
+    const gap = Number.parseFloat(getComputedStyle(list).rowGap) || 0;
+    list.style.maxHeight = `${first.offsetHeight * MODEL_USAGE_VISIBLE_ROWS + gap * (MODEL_USAGE_VISIBLE_ROWS - 1)}px`;
+  }
+
+  /** 按滚动位置切换上下边缘渐隐：该方向仍有未展示的模型卡时才提示。 */
+  function updateModelUsageEdges() {
+    const list = $('model-usage-list');
+    const wrap = $('model-usage-wrap');
+    if (!list || !wrap) return;
+    wrap.classList.toggle('can-up', list.scrollTop > 2);
+    wrap.classList.toggle('can-down', list.scrollTop + list.clientHeight < list.scrollHeight - 2);
   }
 
   // ---------- sidebar workspace files ----------
@@ -5148,6 +5191,17 @@
       modelUsageDays = days;
       document.querySelectorAll('.mu-seg-btn').forEach(other => other.classList.toggle('active', other === btn));
       void refreshModelUsage(true);
+    });
+  });
+  $('model-usage-list').addEventListener('scroll', updateModelUsageEdges, { passive: true });
+  let muResizeQueued = false;
+  window.addEventListener('resize', () => {
+    if (muResizeQueued) return;
+    muResizeQueued = true;
+    requestAnimationFrame(() => {
+      muResizeQueued = false;
+      fitModelUsageList();
+      updateModelUsageEdges();
     });
   });
   void refreshModelUsage(true);

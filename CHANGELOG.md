@@ -8,6 +8,10 @@
 
 - **通用 MCP Server 配置插槽（D48，MAP 已同步）**：新增 `src/mcp.ts` 与核心配置键 `mcpServers`（默认 `[]`，写入 `config.example.json`）。配置中的标准 ACP MCP 声明经 `normalizeMcpServers()` 严格校验/归一化（stdio 的 `command` 相对路径相对 config.json 目录解析为绝对路径，`env`/`headers` 支持对象或 `{name,value}` 数组，HTTP 仅允许 http/https，重名/坏配置加载即报错），由 `AcpProcess.newSession/resumeSession` 透传到 ACP `session/new`/`session/resume`，底座 `mountAcpMcpServers` 负责真正挂载。**本次不内置任何 MCP server、不含智觉专用代码**，空配置与旧版行为完全一致；未来智觉（zhixu-vision）等外部能力包提供 MCP Server 后，只需在用户 `config.json` 增加一条声明即可接通。新增 `test/mcp-servers.test.ts` 10 例（归一化校验 + 请求透传），全量 289→299。非空 server 的端到端真机链路留待首个真实 server 接入时验证（详见 MAP §12）。
 
+### 交互优化
+
+- 右侧状态栏「各模型 Token」面板改为**固定 4 张模型卡视窗、超出在列表内部滚动**（用户反馈：模型一多整条右栏跟着滚）。列表外包 `#model-usage-wrap`（`.mu-list-wrap`），`#model-usage-list` 限高为恰好 4 卡：CSS 以 `--mu-row-h:42px` + `--mu-gap:5px` 兜底算出 `max-height:183px`，真实浏览器渲染后 `fitModelUsageList()` 按首行 `offsetHeight` 与 computed `row-gap` 写内联精确值（jsdom 等零布局环境自动跳过），窗口缩放经 rAF 重校准；滚动条收为 6px 细条，`scroll-snap-type:y proximity` 让卡片对齐，`overscroll-behavior:contain` 阻断滚动链（滚到边界不带动右栏）；`updateModelUsageEdges()` 按滚动位置切换 wrap 的 `.can-up/.can-down`，用 mask 在仍有内容的边缘做 16px 渐隐提示。同时移除旧的 `rows.slice(0,8)` 截断与「另有 N 个模型未展开」脚注——网关 `usage.models` 本就返回全量聚合行，现在全部渲染、列表内滚动。扩展 `web-ui.test.ts` 既有用例播种 10 个模型（越过旧 8 条上限），断言全量 10 行渲染、无「未展开」脚注、wrap 包裹与 `overflow-y:auto`/`max-height:183px` 兜底样式（MAP 已同步）。
+
 ## [1.1.0] - 2026-12-29
 
 > 状态：主干候选已完成本地全量测试、真实上游冒烟、正式 LZMA 安装包隔离安装/桌面冒烟/卸载验收与本机安装版同步；**尚未打 tag、发布 GitHub/Gitee Release 或上传资产**。公开更新通道 `updates.json` 在正式发布前仍保持 `1.0.0`，避免旧版提前看到不存在的 Release。

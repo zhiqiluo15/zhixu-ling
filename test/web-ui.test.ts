@@ -1182,12 +1182,22 @@ test('sidebar per-model token panel renders ledger rows and range switching work
   try {
     await waitFor(() => byId(window, 'conn-dot').classList.contains('online'), 'gateway connected')
 
-    // Seed today's ledger with a legacy alias + a second vendor before switching range.
+    // Seed today's ledger with a legacy alias + a second vendor + eight extra models
+    // (10 rows total, past the old 8-row truncation) before switching range.
     const usageDir = join(env.dataDir, 'usage')
     mkdirSync(usageDir, { recursive: true })
     writeFileSync(join(usageDir, `${beijingDate(Date.now())}.jsonl`), [
       JSON.stringify({ key: 'ui-1:seq1', ts: Date.now(), model: 'deepseek-v4-flash', inputTokens: 1200, outputTokens: 300, cacheReadTokens: 40_000, cacheWriteTokens: 0 }),
       JSON.stringify({ key: 'ui-2:seq1', ts: Date.now(), model: 'glm-5.4', inputTokens: 200, outputTokens: 80, cacheReadTokens: 0, cacheWriteTokens: 0 }),
+      ...Array.from({ length: 8 }, (_, i) => JSON.stringify({
+        key: `ui-extra-${i + 1}:seq1`,
+        ts: Date.now(),
+        model: `zz-scroll-test-${String.fromCharCode(97 + i)}`,
+        inputTokens: 100,
+        outputTokens: 10,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+      })),
     ].join('\n'))
 
     // "全部" is active at load and its initial request hit the empty dir; switch to 今日 to refetch.
@@ -1203,8 +1213,16 @@ test('sidebar per-model token panel renders ledger rows and range switching work
       10_000,
     )
     assert.ok(firstName)
+    const listEl = window.document.getElementById('model-usage-list')
+    assert.ok(listEl, 'model usage list rendered')
     const rows = window.document.querySelectorAll('#model-usage-list .mu-row')
-    assert.equal(rows.length, 2, 'both vendor rows render')
+    assert.equal(rows.length, 10, 'every model row renders into the list (no 8-row truncation footnote)')
+    assert.equal(window.document.body.textContent?.includes('未展开'), false, 'old overflow footnote is gone')
+    assert.ok(window.document.getElementById('model-usage-wrap')?.contains(listEl), 'list wrapped for edge-fade affordance')
+    // jsdom 无真实布局：offsetHeight=0 时 JS 不写内联高度，由 CSS 兜底为恰好 4 张 42px 卡 + 3 个 5px 间距。
+    const listStyle = window.getComputedStyle(listEl)
+    assert.equal(listStyle.overflowY, 'auto', 'excess rows scroll inside the list instead of stretching the rail')
+    assert.equal(listStyle.maxHeight, '183px', 'list viewport capped at four rows')
     assert.ok(window.document.querySelector<HTMLElement>('#model-usage-list .mu-total')?.textContent?.includes('万'), 'compact token total shown')
     assert.equal(todayBtn.classList.contains('active'), true, 'today segment active')
     const allBtn = window.document.querySelector<HTMLButtonElement>('.mu-seg-btn[data-days="0"]')
