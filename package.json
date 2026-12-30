@@ -1,6 +1,6 @@
 {
   "name": "zhixu-ling",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "description": "智序之灵 — 本机桌面壳 + 网关，通过 ACP 驱动智序（zhixu）会话",

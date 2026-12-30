@@ -30,7 +30,7 @@
 
 ### 方式 A：安装包（推荐）
 
-从 [Releases 最新版](https://github.com/zhiqiluo15/zhixu-ling/releases/latest) 下载安装包（文件名为 `zhixu-ling-v<版本>-setup.exe`；主干当前为 `1.1.0` 候选，正式 Release 资产与历史版本见 [全部 Release](https://github.com/zhiqiluo15/zhixu-ling/releases)）。包内自带 Node 24 与智序运行时，不需要预装 Node，也不需要 `git clone`。
+从 [Releases 最新版](https://github.com/zhiqiluo15/zhixu-ling/releases/latest) 下载安装包（文件名为 `zhixu-ling-v<版本>-setup.exe`；当前版本 `1.2.0`，正式 Release 资产与历史版本见 [全部 Release](https://github.com/zhiqiluo15/zhixu-ling/releases)）。包内自带 Node 24 与智序运行时，不需要预装 Node，也不需要 `git clone`。
 
 - **未签名**：安装包未做代码签名，Windows SmartScreen 会提示「未知发布者」。请先核对 Release 页给出的 `.sha256.txt` 校验值，再选择「更多信息 → 仍要运行」：
   ```powershell
@@ -57,7 +57,7 @@ npm start         # 只起网关，浏览器打开 http://127.0.0.1:8787/
 2. 校验 `vendor/zhixu-runtime-271487bb.tar.gz` 的 SHA-256（与同名 `.sha256.txt` 比对），解压到 `.runtime/zhixu/`。
 3. 运行 runtime 自带的 `ensure-links.mjs`，重建 pnpm 目录 junction（无需管理员权限）。
 4. 校验配置指向的智序入口确实是一个 `@zhixu/*` 包。
-5. `npm install`（运行时依赖只有 `ws`）。
+5. `npm install`（运行时依赖：`ws`、`msedge-tts`（对话朗读）、`sherpa-onnx-node`（本地语音识别；语音模型权重需另行下载））。
 6. 由 `config.example.json` 生成 `%LOCALAPPDATA%\zhixu-ling\config.json`（可用 `ZHIXU_LING_ROOT` 指向其他目录）；`dsh.bin` 写相对路径、按程序根解析，仓库移动后无需改配置。
 
 `npm run setup:check` 是只读检查，不改任何东西。已存在的 `config.json` 不会被覆盖。
@@ -79,6 +79,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File desktop/start-zhixu-ling.ps1
 - DeepSeek API Key（`DEEPSEEK_API_KEY`）。
 - 仅构建桌面壳时需要：Rust 工具链 + Tauri 2 系统依赖。
 - 可选的本机模型服务（Ollama）：知识库向量检索、知识库本机生成与智者都需要它；缺失时知识库自动降级为纯关键词检索，智者与本机生成不可用。模型权重需自行 `ollama pull`，不随仓库或安装包分发。
+- 语音功能（v1.2.0 起）：语音输入是**本地离线识别**，需要把 SenseVoice int8 模型（`sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17`，约 239 MB，需 `model.int8.onnx` 与 `tokens.txt`）放到 `speechModelDir`（默认 `<配置目录>/models/asr/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17`），模型权重不随安装包分发；对话朗读用 Edge 在线神经语音（需联网），自动朗读默认关。
 
 ## 特性
 
@@ -88,6 +89,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File desktop/start-zhixu-ling.ps1
 - **工作区文件**：当前会话工作区的懒加载文件树，支持只读预览与受控写入（新建、重命名、删除、文本编辑），全部限定在工作区内。
 - **本地知识库**：会话与只读笔记 vault 双源；FTS5 trigram 关键词路 + 本机 Ollama 向量路两路召回，RRF 融合；答案带 `[n]` 出处，接地不足时不调模型；支持把会话沉淀为结构化笔记（双哈希幂等，用户改过不覆盖）。
 - **状态与计费**：右侧栏显示上下文占用、提示缓存命中（单步 + 本模型会话加权累计）、生成速度、已配置厂商（DeepSeek / MiniMax / GLM / Kimi / 腾讯）的账户余额（腾讯 TokenHub 暂无公开余额接口，只标注去控制台查看），以及按官方价格页估算的今日耗费和本次对话耗费（价格表内置 `pricing.json`，见 `src/usage.ts`；耗费为**本应用内调用**的本地估算，实际以厂商账单为准）。
+- **语音输入与朗读（v1.2.0）**：输入框旁麦克风按钮录音（16 kHz 单声道）→ 网关本地 SenseVoice int8 离线转写（模型放本机目录，不随包，音频只在内存不落盘）→ 文本写入草稿不自动发送；助手回复气泡可一键朗读/停止（Edge 神经语音，云健/云希可选，回复按句分段播放），设置里可开「自动朗读回复」（默认关）。
 - **数据保护**：凭据独立存 `data/credentials.env` 并用 `icacls` 收紧；网关启动时收紧 `data/` ACL（当前用户 / SYSTEM / Administrators）；明文线缆日志 `raw.jsonl` 默认关闭；页面 CSP nonce、回环首帧令牌鉴权、支持令牌轮换。
 - **界面**：暖/冷主题（原生标题栏与桌面快捷方式图标同步）、左侧标签切换、工具调用/思考折叠与耗时、Markdown 表格与代码块、运行中等待指示与已用秒数。
 
@@ -107,7 +109,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File desktop/start-zhixu-ling.ps1
 - 模板：[config.example.json](config.example.json)；运行时生成到 `%LOCALAPPDATA%\zhixu-ling\config.json`（`ZHIXU_LING_ROOT` 可覆盖根目录，`--config` / `ZHIXU_LING_CONFIG` 可指定单个配置文件）。
 - 数据目录默认 `%LOCALAPPDATA%\zhixu-ling\data`，包含会话转录、上游隔离目录、用量账本、知识库索引、审计日志、WebView2 数据与 token；备份/迁移与目录说明见 [docs/OPERATIONS.md](docs/OPERATIONS.md)。
 - 凭据优先级：设置里保存的 `data/credentials.env` > 进程环境变量 `DEEPSEEK_API_KEY` > 仓库上级 `.env`（仅开发回退）。在「更换 API Key」专用页保存新 Key 会立即优先于系统环境变量生效；可随时「清除本机保存的 Key」回退到环境变量。界面不展示 Base URL；如需自定义端点（须兼容 Anthropic Messages，智序默认 `https://api.deepseek.com/anthropic`），可在 `credentials.env` 或环境变量里设 `DEEPSEEK_BASE_URL`。
-- 常用配置：`permissionMode`、`rawLog`（`off | errors | full`）、`identity`（默认 `true`）、`knowledgeEmbeddings`（向量检索，默认启用，Ollama 缺失自动降级）、`knowledgeLocalGeneration`（默认 `false`）、`knowledgeAutoDistill`（默认 `false`）、`updates`（只读更新检查）、`pricingPath`（价格表路径）、`approvalTimeoutMs`、`idleTimeoutMs`、`dsh.bin`/`dsh.version`（可用 `DSH_BIN`/`DSH_VERSION` 覆盖）。设置弹窗可手动「检查更新」，只提示新版本，不会自动下载或执行安装包。
+- 常用配置：`permissionMode`、`rawLog`（`off | errors | full`）、`identity`（默认 `true`）、`knowledgeEmbeddings`（向量检索，默认启用，Ollama 缺失自动降级）、`knowledgeLocalGeneration`（默认 `false`）、`knowledgeAutoDistill`（默认 `false`）、`speechModelDir`（本地语音识别模型目录）、`ttsVoice`（云健/云希）、`ttsAutoRead`（自动朗读，默认 `false`）、`updates`（只读更新检查）、`pricingPath`（价格表路径）、`approvalTimeoutMs`、`idleTimeoutMs`、`dsh.bin`/`dsh.version`（可用 `DSH_BIN`/`DSH_VERSION` 覆盖）。设置弹窗可手动「检查更新」，只提示新版本，不会自动下载或执行安装包。
 - 计费价格表：[pricing.json](pricing.json)（元/百万 tokens）按模型配置带 `effectiveFrom` 生效日期的价格条目，以及峰谷工作日/时段/节假日/调休；改价时追加新条目并更新 `note`，历史调用按各自时间对应的价格计算。程序根 `pricing.json` 是官方核心文件，已纳入 `install-manifest.json`，升级会按官方版本更新；**用户自定义价格表请放到用户数据目录并在 `config.json` 用 `pricingPath` 指向它**，升级不会覆盖。
 - 安装清单：程序根目录的 `install-manifest.json` 记录核心运行/安装文件的 SHA-256；网关启动时比对并在 `/health` 暴露 `installIntegrity`（`ok`/`modified`/`unverified`/`invalid`），用于识别本地 DIY 修改、避免静默覆盖；`node scripts/install-manifest.mjs build|check <程序根>` 可手动生成/检查。
 - 内置身份：由应用自有的宿主槽位合同 `data/host-prompt.json`（经 `ZHIXU_HOST_PROMPT_FILE` 交给智序装配进系统提示）提供，**不创建、不合并、不改写任何 `AGENTS.md`**——用户全局与工作区 `AGENTS.md` 完全归用户空间。`config.json` 设 `"identity": false` 可关闭内置身份；用户可在 `data/user.patch.yml` 放自己的智序 overlay（存在时作为 `--patch` 传给上游）。

@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
-  "releaseNotes": "v1.1.0 定版：模型目录精简为 11 个代表模型并支持五家 Key；知识库自动增量刷新与证据体检；长对话渲染/性能、热更新与网关看护增强；新增通用 MCP 插槽、能力中心和工具契约浏览器；支持图片、音频、视频预览与本地签名流式播放。智觉图片/音乐 MCP 需另行配置。安装包未签名，安装前请核对 Release 中的 SHA-256。",
-  "releasePage": "https://github.com/zhiqiluo15/zhixu-ling/releases/tag/v1.1.0"
+  "version": "1.2.0",
+  "releaseNotes": "v1.2.0 语音闭环：新增本地语音输入（SenseVoice 离线转写，模型需另放本机 models/asr 目录）与对话朗读（Edge 神经语音，默认关，可设自动朗读）；补充缓存命中/节省/成本拆分与未命中诊断、DeepSeek 推理 token 入账；修复网关重启卡死；安装包已内置语音与朗读依赖但语音识别模型不随包分发。安装包未签名，安装前请核对 Release 中的 SHA-256。",
+  "releasePage": "https://github.com/zhiqiluo15/zhixu-ling/releases/tag/v1.2.0"
 }

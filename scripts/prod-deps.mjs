@@ -29,9 +29,9 @@ export function listProductionNodeModules(root) {
     const nested = `${prefix}node_modules/${name}`
     const key = packages[nested] ? nested : (packages[`node_modules/${name}`] ? `node_modules/${name}` : '')
     if (!key || found.has(key)) return
-    found.add(key)
     // 未安装的可选平台包（如非当前平台的 sherpa 二进制）不进清单。
     if (!existsSync(join(root, key))) return
+    found.add(key)
     const meta = packages[key] ?? {}
     for (const child of Object.keys(meta.dependencies ?? {})) visit(child, `${key}/`)
     for (const child of Object.keys(meta.optionalDependencies ?? {})) visit(child, `${key}/`)
