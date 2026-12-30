@@ -12,6 +12,7 @@ import {
   loadPricingConfig,
   parsePricingConfig,
   pricingFor,
+  usageFromOpenAiResponse,
   type PricingTable,
 } from '../src/usage.ts'
 
@@ -162,6 +163,110 @@ test('costOf bills cache reads at hit price and uncached plus cache writes at mi
     costOf({ model: 'unknown-model', inputTokens: 10, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0 }, at, PRICING),
     null,
   )
+})
+
+test('cache write TTL pricing: Kimi 1h charges 2x miss, MiniMax active cache write charges 1.25x', () => {
+  const at = beijingMs(2026, 12, 30, 20) // off-peak
+  const write5m = costOf({
+    model: 'kimi-k3.2-flash', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 1_000_000,
+    cacheWrite5mTokens: 1_000_000,
+  }, at, PRICING)
+  const write1h = costOf({
+    model: 'kimi-k3.2-flash', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 1_000_000,
+    cacheWrite1hTokens: 1_000_000,
+  }, at, PRICING)
+  assert.equal(write5m, 2)
+  assert.equal(write1h, 4)
+  const mixed = costOf({
+    model: 'kimi-k3.2-flash', inputTokens: 1_000_000, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 1_000_000,
+    cacheWrite5mTokens: 500_000, cacheWrite1hTokens: 500_000,
+  }, at, PRICING)
+  assert.equal(mixed, 2 + 1 + 2)
+  assert.equal(costOf({
+    model: 'MiniMax-M2.7', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 1_000_000,
+    cacheWrite5mTokens: 1_000_000,
+  }, at, PRICING), 2.625)
+  // Missing 1h rate must not silently price 1h writes at the miss rate.
+  const noOneHour = parsePricingConfig({
+    note: 't',
+    peak: { weekdays: ['Mon'], windows: ['09:00-12:00'] },
+    models: { m: [{ effectiveFrom: '2026-01-01', offPeak: { cacheHit: 1, cacheMiss: 2, output: 3 }, peak: { cacheHit: 1, cacheMiss: 2, output: 3 } }] },
+  })
+  assert.equal(costOf({
+    model: 'm', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 10,
+    cacheWrite1hTokens: 10,
+  }, at, noOneHour), null)
+})
+
+test('usageFromOpenAiResponse maps DeepSeek/OpenAI cache fields into disjoint ledger counts', () => {
+  assert.deepEqual(
+    usageFromOpenAiResponse({
+      model: 'deepseek-flash',
+      prompt_tokens: 1000,
+      completion_tokens: 100,
+      prompt_cache_hit_tokens: 800,
+      completion_tokens_details: { reasoning_tokens: 40 },
+    }),
+    { model: 'deepseek-flash', inputTokens: 200, outputTokens: 100, cacheReadTokens: 800, cacheWriteTokens: 0, reasoningTokens: 40 },
+  )
+  assert.deepEqual(
+    usageFromOpenAiResponse({
+      prompt_tokens: 1000,
+      completion_tokens: 20,
+      prompt_tokens_details: { cached_tokens: 600, cache_write_tokens: 100 },
+    }, 'kimi-k3.2-flash'),
+    { model: 'kimi-k3.2-flash', inputTokens: 300, outputTokens: 20, cacheReadTokens: 600, cacheWriteTokens: 100 },
+  )
+  assert.deepEqual(
+    usageFromOpenAiResponse({ prompt_cache_hit_tokens: 50, prompt_cache_miss_tokens: 30, completion_tokens: 5 }),
+    { inputTokens: 30, outputTokens: 5, cacheReadTokens: 50, cacheWriteTokens: 0 },
+  )
+  assert.equal(usageFromOpenAiResponse({}), null)
+  assert.equal(usageFromOpenAiResponse(null), null)
+})
+
+test('ledger keeps TTL write split, reasoning and side-task source through summaries', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'zhixu-ling-usage-ttl-'))
+  try {
+    const at = beijingMs(2026, 12, 30, 20)
+    const ledger = new UsageLedger(dir, PRICING)
+    ledger.record('kimi:seq1', {
+      model: 'kimi-k3.2-flash',
+      inputTokens: 100,
+      outputTokens: 10,
+      cacheReadTokens: 900,
+      cacheWriteTokens: 500,
+      cacheWrite5mTokens: 200,
+      cacheWrite1hTokens: 300,
+      reasoningTokens: 4,
+      source: 'session',
+    }, at)
+    ledger.record('ask:1', {
+      model: 'deepseek-flash',
+      inputTokens: 200,
+      outputTokens: 20,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      source: 'ask',
+    }, at)
+    const summary = ledger.today(at)
+    assert.equal(summary.cacheWrite5mTokens, 200)
+    assert.equal(summary.cacheWrite1hTokens, 300)
+    assert.equal(summary.reasoningTokens, 4)
+    const expectedCost = (100 * 2 + 900 * 0.04 + 200 * 2 + 300 * 4 + 10 * 8 + 200 * 1 + 20 * 4) / 1e6
+    assert.ok(Math.abs(summary.cost - expectedCost) < 1e-12, `expected ${expectedCost}, got ${summary.cost}`)
+    assert.deepEqual(summary.bySource.map(item => [item.source, item.calls]), [['session', 1], ['ask', 1]])
+
+    const models = ledger.modelTokenUsage(0, at)
+    const kimi = models.rows.find(row => row.model === 'kimi-k3.2-flash')
+    assert.equal(kimi?.cacheWrite5mTokens, 200)
+    assert.equal(kimi?.cacheWrite1hTokens, 300)
+    assert.equal(kimi?.reasoningTokens, 4)
+    assert.equal(models.totals.cacheWrite5mTokens, 200)
+    assert.equal(models.totals.cacheWrite1hTokens, 300)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('ledger backfills today from persisted transcripts without touching older days', () => {

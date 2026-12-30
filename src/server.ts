@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { Duplex } from 'node:stream'
@@ -179,6 +180,7 @@ export async function createGateway(
     deps.fetchBalances ??
     ((dotenvPath: string, credentialsPath?: string) => fetchBalances(dotenvPath, fetch, credentialsPath))
   const store = new SessionStore(config.dataDir)
+  const usage = new UsageLedger(config.dataDir, config.pricing)
   const dataAcl = restrictDataDirAcl(config.dataDir)
   if (dataAcl === 'failed') {
     console.error('[zhixu-ling] failed to restrict data directory ACL:', config.dataDir)
@@ -317,6 +319,9 @@ export async function createGateway(
       index: knowledge,
       model: KNOWLEDGE_ANSWER_MODEL,
       fetchImpl: deps.distillFetch ?? deps.knowledgeFetch ?? fetch,
+      onUsage: sample => {
+        usage.record(`distill:${randomUUID()}`, { ...sample, source: 'distill' }, Date.now())
+      },
       resolveTarget: () => {
         const generator = resolveKnowledgeGenerator()
         return {
@@ -355,7 +360,6 @@ export async function createGateway(
   /** Last UI theme reported by the page; the desktop shell reads it from /health to tint the native title bar. */
   let uiTheme: 'warm' | 'cool' | null = null
 
-  const usage = new UsageLedger(config.dataDir, config.pricing)
   const recordUsage = (sessionId: string, entry: StoredEvent): void => {
     if (entry.event.type !== 'telemetry') return
     const event = entry.event
@@ -367,6 +371,10 @@ export async function createGateway(
       outputTokens: event.outputTokens,
       cacheReadTokens: event.cacheReadTokens,
       cacheWriteTokens: event.cacheWriteTokens,
+      ...(event.cacheWrite5mTokens === undefined ? {} : { cacheWrite5mTokens: event.cacheWrite5mTokens }),
+      ...(event.cacheWrite1hTokens === undefined ? {} : { cacheWrite1hTokens: event.cacheWrite1hTokens }),
+      ...(event.reasoningTokens === undefined ? {} : { reasoningTokens: event.reasoningTokens }),
+      source: 'session',
     }, entry.ts)
   }
 
@@ -804,6 +812,9 @@ export async function createGateway(
             local: generator.local,
             timeoutMs: generator.local ? LOCAL_ASK_TIMEOUT_MS : 60_000,
           })
+          if (answer.usage !== undefined && !generator.local) {
+            usage.record(`ask:${randomUUID()}`, { ...answer.usage, source: 'ask' }, Date.now())
+          }
           sendTo(client, { type: 'result', reqId, ok: true, data: { ...answer, tookMs: Date.now() - started, grounded: true } })
           return
         }

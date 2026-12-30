@@ -275,7 +275,11 @@ test('answerKnowledge builds a grounded DeepSeek request and surfaces upstream e
     return {
       ok: true,
       status: 200,
-      json: async () => ({ model: 'deepseek-flash', choices: [{ message: { content: '每周日 12:30 [1]' } }] }),
+      json: async () => ({
+        model: 'deepseek-flash',
+        choices: [{ message: { content: '每周日 12:30 [1]' } }],
+        usage: { prompt_tokens: 1000, completion_tokens: 50, prompt_cache_hit_tokens: 800 },
+      }),
     }
   }) as unknown as typeof fetch
 
@@ -289,6 +293,13 @@ test('answerKnowledge builds a grounded DeepSeek request and surfaces upstream e
   assert.equal(answer.answer, '每周日 12:30 [1]')
   assert.equal(answer.model, 'deepseek-flash')
   assert.equal(answer.sources.length, 1)
+  assert.deepEqual(answer.usage, {
+    model: 'deepseek-flash',
+    inputTokens: 200,
+    outputTokens: 50,
+    cacheReadTokens: 800,
+    cacheWriteTokens: 0,
+  })
   assert.ok(capturedUrl.endsWith('/chat/completions'))
   assert.equal(capturedInit.method, 'POST')
   assert.equal(capturedInit.headers.authorization, 'Bearer test-key')
@@ -314,7 +325,11 @@ test('knowledge WS methods reindex/search/ask end-to-end with an injected cloud 
     knowledgeFetch: (async (url: string, init: any) => ({
       ok: true,
       status: 200,
-      json: async () => ({ model: 'deepseek-flash', choices: [{ message: { content: 'WS 接地答案 [1]' } }] }),
+      json: async () => ({
+        model: 'deepseek-flash',
+        choices: [{ message: { content: 'WS 接地答案 [1]' } }],
+        usage: { prompt_tokens: 1000, completion_tokens: 50, prompt_cache_hit_tokens: 800 },
+      }),
     })) as unknown as typeof fetch,
   })
   try {
@@ -348,6 +363,8 @@ test('knowledge WS methods reindex/search/ask end-to-end with an injected cloud 
       assert.equal(ask.data.answer, 'WS 接地答案 [1]')
       assert.equal(ask.data.grounded, true)
       assert.ok(ask.data.sources.length >= 1)
+      const today = await client.request('usage.today')
+      assert.equal(today.data.bySource.find((item: any) => item.source === 'ask')?.calls, 1, 'knowledge ask cloud call is recorded')
 
       const badAsk = await client.request('knowledge.ask', { query: 'a' })
       assert.equal(badAsk.ok, false)

@@ -174,6 +174,10 @@ export interface TelemetryEvent {
   outputTokens: number
   cacheReadTokens: number
   cacheWriteTokens: number
+  /** 缓存写入 TTL 子集（5m/1h），由上游按厂商标注；缺省表示无拆分。 */
+  cacheWrite5mTokens?: number
+  cacheWrite1hTokens?: number
+  reasoningTokens?: number
   contextInputTokens: number
   cacheHitRate: number | null
   stepDurationMs?: number | null

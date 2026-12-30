@@ -8,9 +8,15 @@ import { canonicalModelId } from './model-options.ts'
 export interface PriceBand {
   /** 输入（缓存命中） */
   cacheHit: number
-  /** 输入（缓存未命中），缓存写入按未命中计价 */
+  /** 输入（缓存未命中） */
   cacheMiss: number
   output: number
+  /** 缓存写入 5 分钟档（元/百万 tokens）；缺省按 cacheMiss 计（Kimi 5m 与未命中同价）。 */
+  cacheWrite5m?: number
+  /** 缓存写入 1 小时档（元/百万 tokens）；缺省时遇到 1h 写入将返回不计价（不猜价）。 */
+  cacheWrite1h?: number
+  /** 缓存存储（元/百万 tokens/小时）；GLM 当前限时免费且不随请求返回，仅预留。 */
+  cacheStorage?: number
 }
 
 export interface ModelPricing {
@@ -40,12 +46,23 @@ export interface PricingTable {
   models: Record<string, PricingEntry[]>
 }
 
+/** 账本调用来源：会话主链路、对话沉淀、知识库问答。 */
+export type UsageSource = 'session' | 'distill' | 'ask'
+
 export interface UsageSample {
   model?: string
   inputTokens: number
   outputTokens: number
   cacheReadTokens: number
   cacheWriteTokens: number
+  /** 缓存写入 5 分钟档；缺省时按 cacheWriteTokens - cacheWrite1hTokens 计（兼容旧记录）。 */
+  cacheWrite5mTokens?: number
+  /** 缓存写入 1 小时档。 */
+  cacheWrite1hTokens?: number
+  /** 缓存存储 token 量（按小时计费的厂商维度；当前无逐请求字段，仅预留）。 */
+  cacheStorageTokens?: number
+  reasoningTokens?: number
+  source?: UsageSource
 }
 
 const WEEKDAYS = new Set(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'])
@@ -77,6 +94,12 @@ function parseDateList(value: unknown, what: string, source: string): Set<string
   return dates
 }
 
+function parseOptionalRate(value: unknown, what: string, source: string): number | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) invalid(source, `${what} 需为非负数字`)
+  return value
+}
+
 function parseBand(value: unknown, what: string, source: string): PriceBand {
   if (!isRecord(value)) invalid(source, `${what} 需为对象`)
   const numbers: Record<'cacheHit' | 'cacheMiss' | 'output', number> = { cacheHit: 0, cacheMiss: 0, output: 0 }
@@ -87,7 +110,15 @@ function parseBand(value: unknown, what: string, source: string): PriceBand {
     }
     numbers[key] = raw
   }
-  return numbers
+  const cacheWrite5m = parseOptionalRate(value.cacheWrite5m, `${what}.cacheWrite5m`, source)
+  const cacheWrite1h = parseOptionalRate(value.cacheWrite1h, `${what}.cacheWrite1h`, source)
+  const cacheStorage = parseOptionalRate(value.cacheStorage, `${what}.cacheStorage`, source)
+  return {
+    ...numbers,
+    ...(cacheWrite5m === undefined ? {} : { cacheWrite5m }),
+    ...(cacheWrite1h === undefined ? {} : { cacheWrite1h }),
+    ...(cacheStorage === undefined ? {} : { cacheStorage }),
+  }
 }
 
 export function parsePricingConfig(raw: unknown, source = 'pricing.json'): PricingTable {
@@ -219,14 +250,60 @@ export function isPeak(at: number, table: PricingTable): boolean {
 
 /**
  * 单次调用费用（元）。DSH 的 usage 计数互不重叠：`inputTokens` 只含未缓存输入，
- * 缓存命中/写入单独报告，所以未命中价要覆盖 `inputTokens + cacheWriteTokens`。
- * 未知模型 / 尚无生效价格返回 null，不猜价格。
+ * 缓存命中/写入单独报告；缓存写入按 TTL 档位分别计价（5m 缺省按未命中价，
+ * 1h 必须有显式价目，否则返回 null 不猜价）。未知模型 / 尚无生效价格返回 null。
+ * `cacheStorageTokens` 目前无逐请求时长来源，不参与单次计价（GLM 存储当前限时免费）。
  */
 export function costOf(sample: UsageSample, at: number, table: PricingTable): number | null {
   const pricing = pricingFor(sample.model, at, table)
   if (!pricing) return null
   const band = isPeak(at, table) ? pricing.peak : pricing.offPeak
+  const write1h = Math.max(0, sample.cacheWrite1hTokens ?? 0)
+  if (write1h > 0 && band.cacheWrite1h === undefined) return null
+  const write5m = sample.cacheWrite5mTokens !== undefined
+    ? Math.max(0, sample.cacheWrite5mTokens)
+    : Math.max(0, sample.cacheWriteTokens - write1h)
   const hit = sample.cacheReadTokens
-  const miss = sample.inputTokens + sample.cacheWriteTokens
-  return (hit * band.cacheHit + miss * band.cacheMiss + sample.outputTokens * band.output) / 1_000_000
+  const miss = sample.inputTokens
+  const write5Rate = band.cacheWrite5m ?? band.cacheMiss
+  const write1Rate = band.cacheWrite1h ?? band.cacheMiss
+  return (hit * band.cacheHit
+    + miss * band.cacheMiss
+    + write5m * write5Rate
+    + write1h * write1Rate
+    + sample.outputTokens * band.output) / 1_000_000
+}
+
+function nonNegativeInt(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0
+}
+
+/**
+ * Parse an OpenAI-compatible response `usage` into the ledger's disjoint
+ * convention: `inputTokens` is uncached input only, cached reads/writes are
+ * reported separately. Supports DeepSeek `prompt_cache_hit_tokens` and
+ * `prompt_tokens_details.cached_tokens/cache_write_tokens`.
+ * @returns null when the payload carries no usage.
+ */
+export function usageFromOpenAiResponse(raw: unknown, fallbackModel?: string): UsageSample | null {
+  if (!isRecord(raw)) return null
+  const prompt = nonNegativeInt(raw.prompt_tokens)
+  const completion = nonNegativeInt(raw.completion_tokens)
+  const promptDetails = isRecord(raw.prompt_tokens_details) ? raw.prompt_tokens_details : {}
+  const completionDetails = isRecord(raw.completion_tokens_details) ? raw.completion_tokens_details : {}
+  const hit = nonNegativeInt(promptDetails.cached_tokens) || nonNegativeInt(raw.prompt_cache_hit_tokens) || nonNegativeInt(raw.cached_tokens)
+  const write = nonNegativeInt(promptDetails.cache_write_tokens) || nonNegativeInt(raw.prompt_cache_write_tokens)
+  const miss = nonNegativeInt(raw.prompt_cache_miss_tokens)
+  const input = raw.prompt_tokens === undefined && miss > 0 ? miss : Math.max(0, prompt - hit - write)
+  if (input + completion + hit + write === 0) return null
+  const reasoning = nonNegativeInt(completionDetails.reasoning_tokens) || nonNegativeInt(raw.reasoning_tokens)
+  const model = typeof raw.model === 'string' && raw.model.trim() ? raw.model.trim() : fallbackModel
+  return {
+    ...(model ? { model } : {}),
+    inputTokens: input,
+    outputTokens: completion,
+    cacheReadTokens: hit,
+    cacheWriteTokens: write,
+    ...(reasoning > 0 ? { reasoningTokens: reasoning } : {}),
+  }
 }

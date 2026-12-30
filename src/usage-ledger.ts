@@ -1,7 +1,28 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { canonicalModelId } from './model-options.ts'
-import { beijingDate, costOf, type PricingTable, type UsageSample } from './usage.ts'
+import { beijingDate, costOf, type PricingTable, type UsageSample, type UsageSource } from './usage.ts'
+
+function optionalPositiveInt(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.trunc(value) : undefined
+}
+
+/** Map a gateway telemetry event into a usage sample (new TTL/reasoning fields are optional). */
+function telemetrySample(event: Record<string, unknown>): UsageSample {
+  const cacheWrite5mTokens = optionalPositiveInt(event.cacheWrite5mTokens)
+  const cacheWrite1hTokens = optionalPositiveInt(event.cacheWrite1hTokens)
+  const reasoningTokens = optionalPositiveInt(event.reasoningTokens)
+  return {
+    model: typeof event.model === 'string' ? event.model : undefined,
+    inputTokens: Number(event.inputTokens) || 0,
+    outputTokens: Number(event.outputTokens) || 0,
+    cacheReadTokens: Number(event.cacheReadTokens) || 0,
+    cacheWriteTokens: Number(event.cacheWriteTokens) || 0,
+    ...(cacheWrite5mTokens === undefined ? {} : { cacheWrite5mTokens }),
+    ...(cacheWrite1hTokens === undefined ? {} : { cacheWrite1hTokens }),
+    ...(reasoningTokens === undefined ? {} : { reasoningTokens }),
+  }
+}
 
 /** Coarse vendor grouping for the sidebar token panel (model-id prefix based). */
 export function vendorOfModel(model: string): string {
@@ -23,6 +44,10 @@ export interface ModelTokenRow {
   outputTokens: number
   cacheReadTokens: number
   cacheWriteTokens: number
+  /** Cache write tokens split by TTL (5m/1h); 5m is derived when a legacy row has no split. */
+  cacheWrite5mTokens: number
+  cacheWrite1hTokens: number
+  reasoningTokens: number
   /** Input-side total under the gateway convention: input + cache read + cache write. */
   inputSideTokens: number
   /** inputSideTokens + outputTokens. */
@@ -41,6 +66,9 @@ export interface ModelTokenUsage {
     outputTokens: number
     cacheReadTokens: number
     cacheWriteTokens: number
+    cacheWrite5mTokens: number
+    cacheWrite1hTokens: number
+    reasoningTokens: number
     inputSideTokens: number
     totalTokens: number
     cost: number
@@ -60,6 +88,15 @@ export interface UsageModelSummary {
   outputTokens: number
 }
 
+export interface UsageSourceSummary {
+  source: UsageSource
+  calls: number
+  cost: number
+  inputTokens: number
+  cacheReadTokens: number
+  outputTokens: number
+}
+
 export interface UsageSummary {
   date: string
   currency: 'CNY'
@@ -69,7 +106,11 @@ export interface UsageSummary {
   outputTokens: number
   cacheReadTokens: number
   cacheWriteTokens: number
+  cacheWrite5mTokens: number
+  cacheWrite1hTokens: number
+  reasoningTokens: number
   byModel: UsageModelSummary[]
+  bySource: UsageSourceSummary[]
   unknownModels: string[]
   pricingNote: string
 }
@@ -83,14 +124,19 @@ export interface SessionUsageSummary {
   outputTokens: number
   cacheReadTokens: number
   cacheWriteTokens: number
+  cacheWrite5mTokens: number
+  cacheWrite1hTokens: number
+  reasoningTokens: number
   byModel: UsageModelSummary[]
+  bySource: UsageSourceSummary[]
   unknownModels: string[]
   pricingNote: string
 }
 
 type UsageTotals = Pick<
   UsageSummary,
-  'cost' | 'calls' | 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheWriteTokens' | 'byModel' | 'unknownModels'
+  | 'cost' | 'calls' | 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheWriteTokens'
+  | 'cacheWrite5mTokens' | 'cacheWrite1hTokens' | 'reasoningTokens' | 'byModel' | 'bySource' | 'unknownModels'
 >
 
 function summarizeSamples(samples: Array<UsageSample & { ts: number }>, pricing: PricingTable): UsageTotals {
@@ -101,16 +147,38 @@ function summarizeSamples(samples: Array<UsageSample & { ts: number }>, pricing:
     outputTokens: 0,
     cacheReadTokens: 0,
     cacheWriteTokens: 0,
+    cacheWrite5mTokens: 0,
+    cacheWrite1hTokens: 0,
+    reasoningTokens: 0,
     byModel: [],
+    bySource: [],
     unknownModels: [],
   }
   const byModel = new Map<string, UsageModelSummary>()
+  const bySource = new Map<UsageSource, UsageSourceSummary>()
   for (const sample of samples) {
     totals.calls++
     totals.inputTokens += sample.inputTokens || 0
     totals.outputTokens += sample.outputTokens || 0
     totals.cacheReadTokens += sample.cacheReadTokens || 0
     totals.cacheWriteTokens += sample.cacheWriteTokens || 0
+    totals.cacheWrite1hTokens += sample.cacheWrite1hTokens || 0
+    totals.cacheWrite5mTokens += sample.cacheWrite5mTokens ?? Math.max(0, (sample.cacheWriteTokens || 0) - (sample.cacheWrite1hTokens || 0))
+    totals.reasoningTokens += sample.reasoningTokens || 0
+    const source: UsageSource = sample.source ?? 'session'
+    const sourceBucket = bySource.get(source) ?? {
+      source,
+      calls: 0,
+      cost: 0,
+      inputTokens: 0,
+      cacheReadTokens: 0,
+      outputTokens: 0,
+    }
+    sourceBucket.calls++
+    sourceBucket.inputTokens += sample.inputTokens || 0
+    sourceBucket.cacheReadTokens += sample.cacheReadTokens || 0
+    sourceBucket.outputTokens += sample.outputTokens || 0
+    bySource.set(source, sourceBucket)
 
     const cost = costOf(sample, sample.ts, pricing)
     if (cost === null) {
@@ -119,6 +187,7 @@ function summarizeSamples(samples: Array<UsageSample & { ts: number }>, pricing:
       continue
     }
     totals.cost += cost
+    sourceBucket.cost += cost
     const model = sample.model as string
     const bucket = byModel.get(model) ?? { model, calls: 0, cost: 0, outputTokens: 0 }
     bucket.calls++
@@ -127,6 +196,7 @@ function summarizeSamples(samples: Array<UsageSample & { ts: number }>, pricing:
     byModel.set(model, bucket)
   }
   totals.byModel = [...byModel.values()].sort((a, b) => b.cost - a.cost)
+  totals.bySource = [...bySource.values()].sort((a, b) => b.cost - a.cost || b.calls - a.calls)
   return totals
 }
 
@@ -218,13 +288,7 @@ export class UsageLedger {
         if (!event || event.type !== 'telemetry' || typeof entry.ts !== 'number') continue
         if (beijingDate(entry.ts) !== today) continue
         const key = `${id}:seq${entry.seq}`
-        this.record(key, {
-          model: typeof event.model === 'string' ? event.model : undefined,
-          inputTokens: Number(event.inputTokens) || 0,
-          outputTokens: Number(event.outputTokens) || 0,
-          cacheReadTokens: Number(event.cacheReadTokens) || 0,
-          cacheWriteTokens: Number(event.cacheWriteTokens) || 0,
-        }, entry.ts)
+        this.record(key, telemetrySample(event), entry.ts)
       }
     }
   }
@@ -283,14 +347,7 @@ export class UsageLedger {
         if (!event || event.type !== 'telemetry' || typeof entry.ts !== 'number' || typeof entry.seq !== 'number') continue
         if (seen.has(entry.seq)) continue
         seen.add(entry.seq)
-        samples.push({
-          model: typeof event.model === 'string' ? event.model : undefined,
-          inputTokens: Number(event.inputTokens) || 0,
-          outputTokens: Number(event.outputTokens) || 0,
-          cacheReadTokens: Number(event.cacheReadTokens) || 0,
-          cacheWriteTokens: Number(event.cacheWriteTokens) || 0,
-          ts: entry.ts,
-        })
+        samples.push({ ...telemetrySample(event), ts: entry.ts })
       }
     }
     return {
@@ -326,6 +383,9 @@ export class UsageLedger {
       outputTokens: 0,
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
+      cacheWrite5mTokens: 0,
+      cacheWrite1hTokens: 0,
+      reasoningTokens: 0,
       inputSideTokens: 0,
       totalTokens: 0,
       cost: 0,
@@ -357,6 +417,9 @@ export class UsageLedger {
         const output = entry.outputTokens || 0
         const cacheRead = entry.cacheReadTokens || 0
         const cacheWrite = entry.cacheWriteTokens || 0
+        const write1h = entry.cacheWrite1hTokens || 0
+        const write5m = entry.cacheWrite5mTokens ?? Math.max(0, cacheWrite - write1h)
+        const reasoning = entry.reasoningTokens || 0
         const inputSide = input + cacheRead + cacheWrite
         const total = inputSide + output
 
@@ -370,6 +433,9 @@ export class UsageLedger {
             outputTokens: 0,
             cacheReadTokens: 0,
             cacheWriteTokens: 0,
+            cacheWrite5mTokens: 0,
+            cacheWrite1hTokens: 0,
+            reasoningTokens: 0,
             inputSideTokens: 0,
             totalTokens: 0,
             cost: 0,
@@ -381,6 +447,9 @@ export class UsageLedger {
         row.outputTokens += output
         row.cacheReadTokens += cacheRead
         row.cacheWriteTokens += cacheWrite
+        row.cacheWrite5mTokens += write5m
+        row.cacheWrite1hTokens += write1h
+        row.reasoningTokens += reasoning
         row.inputSideTokens += inputSide
         row.totalTokens += total
 
@@ -395,6 +464,9 @@ export class UsageLedger {
         totals.outputTokens += output
         totals.cacheReadTokens += cacheRead
         totals.cacheWriteTokens += cacheWrite
+        totals.cacheWrite5mTokens += write5m
+        totals.cacheWrite1hTokens += write1h
+        totals.reasoningTokens += reasoning
         totals.inputSideTokens += inputSide
         totals.totalTokens += total
       }

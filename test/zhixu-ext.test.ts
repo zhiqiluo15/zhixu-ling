@@ -28,7 +28,10 @@ test('normalizeZhixuSessionEvent maps explicit usage events to gateway telemetry
       inputTokens: 100,
       outputTokens: 20,
       cacheReadTokens: 900,
-      cacheWriteTokens: 0,
+      cacheWriteTokens: 5,
+      cacheWrite5mTokens: 3,
+      cacheWrite1hTokens: 2,
+      reasoningTokens: 4,
       stepDurationMs: 1234,
       tokensPerSecond: 45.6,
     },
@@ -42,12 +45,18 @@ test('normalizeZhixuSessionEvent maps explicit usage events to gateway telemetry
     inputTokens: 100,
     outputTokens: 20,
     cacheReadTokens: 900,
-    cacheWriteTokens: 0,
+    cacheWriteTokens: 5,
+    cacheWrite5mTokens: 3,
+    cacheWrite1hTokens: 2,
+    reasoningTokens: 4,
     stepDurationMs: 1234,
     tokensPerSecond: 45.6,
-    contextInputTokens: 1000,
-    cacheHitRate: 0.9,
+    contextInputTokens: 1005,
+    cacheHitRate: 900 / 1005,
   })
+  assert.equal(normalizeZhixuSessionEvent({
+    event: { type: 'usage', inputTokens: 1, outputTokens: 1, cacheWrite5mTokens: 0, reasoningTokens: -1 },
+  })?.type, 'telemetry')
   assert.equal(normalizeZhixuSessionEvent({ event: { type: 'usage', inputTokens: 0, outputTokens: 0 } }), null)
   assert.equal(normalizeZhixuSessionEvent({ event: { type: 'usage', inputTokens: 'x' } }), null)
   assert.equal(normalizeZhixuSessionEvent({ event: 'bad' }), null)

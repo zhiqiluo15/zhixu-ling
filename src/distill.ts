@@ -34,6 +34,7 @@ import { basename, dirname, join } from 'node:path'
 import { ShellError } from './errors.ts'
 import { aggregateTranscript, readSessionEventsFile } from './search.ts'
 import { buildColdStartSummary } from './summary.ts'
+import { usageFromOpenAiResponse, type UsageSample } from './usage.ts'
 import {
   DISTILL_NOTE_KIND,
   parseNoteFrontmatter,
@@ -123,6 +124,8 @@ export interface DistillServiceDeps {
   getCredential?: () => DistillCredential | null
   /** Preferred: dynamic target resolver; lets configure hot-switch cloud ↔ local. */
   resolveTarget?: () => DistillTarget
+  /** Report cloud generation usage so side-task spend is visible to the ledger. */
+  onUsage?: (sample: UsageSample) => void
   now?: () => number
 }
 
@@ -301,6 +304,7 @@ export class DistillService {
   private readonly model: string
   private readonly fetchImpl: typeof fetch
   private readonly resolveTarget: () => DistillTarget
+  private readonly onUsage?: (sample: UsageSample) => void
   private readonly now: () => number
   private readonly autoLastAt = new Map<string, number>()
   private job: DistillJobState = idleJob()
@@ -312,6 +316,7 @@ export class DistillService {
     this.index = deps.index
     this.model = deps.model
     this.fetchImpl = deps.fetchImpl ?? fetch
+    this.onUsage = deps.onUsage
     this.now = deps.now ?? Date.now
     if (deps.resolveTarget) {
       this.resolveTarget = deps.resolveTarget
@@ -436,7 +441,7 @@ export class DistillService {
     title: string,
     day: string,
     transcript: string,
-  ): Promise<{ ok: true; content: string } | { ok: false; retryable: boolean; error: string }> {
+  ): Promise<{ ok: true; content: string; usage?: UsageSample } | { ok: false; retryable: boolean; error: string }> {
     const endpoint = `${target.baseUrl.replace(/\/+$/, '')}/chat/completions`
     let response: Response
     try {
@@ -466,21 +471,26 @@ export class DistillService {
       const retryable = response.status === 429 || response.status >= 500
       return { ok: false, retryable, error: `HTTP ${response.status} ${detail.slice(0, 160)}`.trim() }
     }
-    const payload = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> }
+    const payload = (await response.json()) as {
+      choices?: Array<{ message?: { content?: string } }>
+      model?: string
+      usage?: unknown
+    }
     const content = payload.choices?.[0]?.message?.content
     // Real-machine calibration (2026-12-24 dev.9 batch): flash occasionally returns
     // HTTP 200 with an empty content (reasoning-only completion); the identical retry succeeds.
     if (typeof content !== 'string' || !content.trim()) {
       return { ok: false, retryable: true, error: 'empty message content' }
     }
-    return { ok: true, content }
+    const usage = usageFromOpenAiResponse(payload.usage, typeof payload.model === 'string' && payload.model.trim() ? payload.model : target.model)
+    return { ok: true, content, ...(usage === null ? {} : { usage }) }
   }
 
   private async generateBody(
     title: string,
     day: string,
     transcript: string,
-  ): Promise<{ content: string; target: DistillTarget }> {
+  ): Promise<{ content: string; target: DistillTarget; usage?: UsageSample }> {
     const target = this.resolveTarget()
     if (!target.local && !target.key) {
       throw new ShellError(
@@ -494,7 +504,7 @@ export class DistillService {
     let lastError = '未知错误'
     for (let attempt = 0; attempt <= GENERATE_MAX_RETRIES; attempt += 1) {
       const result = await this.requestGenerateOnce(target, title, day, transcript)
-      if (result.ok) return { content: result.content, target }
+      if (result.ok) return { content: result.content, target, ...(result.usage === undefined ? {} : { usage: result.usage }) }
       lastError = result.error
       if (!result.retryable || attempt === GENERATE_MAX_RETRIES) break
       await new Promise(resolve => setTimeout(resolve, RETRY_BASE_DELAY_MS * (attempt + 1)))
@@ -566,7 +576,8 @@ export class DistillService {
 
     const transcript = buildColdStartSummary(bundle.events, INPUT_BUDGET_CHARS)
     const day = beijingDay(bundle.updatedAt || this.now())
-    const { content: rawBody, target: generatedTarget } = await this.generateBody(bundle.title, day, transcript)
+    const { content: rawBody, target: generatedTarget, usage } = await this.generateBody(bundle.title, day, transcript)
+    if (usage !== undefined && !generatedTarget.local) this.onUsage?.(usage)
     const body = sanitizeDistillBody(rawBody)
     if (body.length < 20) throw new ShellError('distill_failed', '沉淀内容过短或格式异常，请重试')
 

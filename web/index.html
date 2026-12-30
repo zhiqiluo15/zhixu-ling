@@ -1436,6 +1436,33 @@
     return String(n);
   }
 
+  /** 输入侧拆行：未命中 / 命中 / 缓存写（若有 1h 写入则按 5m/1h 分列）。 */
+  function cacheInputSummary(usage) {
+    const totalWrite = usage.cacheWriteTokens || 0;
+    const write1h = usage.cacheWrite1hTokens || 0;
+    const write5m = usage.cacheWrite5mTokens !== undefined
+      ? usage.cacheWrite5mTokens
+      : Math.max(0, totalWrite - write1h);
+    let line = '输入 未命中 ' + formatTokens(usage.inputTokens || 0)
+      + ' / 命中 ' + formatTokens(usage.cacheReadTokens || 0);
+    if (totalWrite > 0) {
+      line += write1h > 0
+        ? ' / 缓存写 5m ' + formatTokens(write5m) + ' · 1h ' + formatTokens(write1h)
+        : ' / 缓存写 ' + formatTokens(totalWrite);
+    }
+    return line;
+  }
+
+  /** 今日/会话费用说明里的来源行（旁路云调用入账后单列，避免看起来漏账）。 */
+  function sourceSummaryLine(sources) {
+    if (!Array.isArray(sources) || sources.length === 0) return '';
+    if (sources.length === 1 && sources[0].source === 'session') return '';
+    const labels = { session: '会话', distill: '对话沉淀', ask: '知识库问答' };
+    return '来源：' + sources
+      .map(item => (labels[item.source] || item.source) + ' ' + item.calls + ' 次 ¥' + formatCost(item.cost))
+      .join(' · ');
+  }
+
   function formatDuration(ms) {
     if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return '';
     if (ms < 1000) return Math.round(ms) + 'ms';
@@ -1615,9 +1642,10 @@
       '仅含经智序之灵网关的调用（同一 Key 的评测/脚本/其他客户端不计入），按官方价目与峰谷估算，非实际扣费；实际以厂商账单为准',
       '日期：' + usage.date + '（北京时间）',
       '模型调用 ' + usage.calls + ' 次，估算 ¥' + formatCost(usage.cost),
-      '输入 未命中 ' + formatTokens((usage.inputTokens || 0) + (usage.cacheWriteTokens || 0))
-        + ' / 命中 ' + formatTokens(usage.cacheReadTokens || 0),
-      '输出 ' + formatTokens(usage.outputTokens || 0),
+      cacheInputSummary(usage),
+      '输出 ' + formatTokens(usage.outputTokens || 0)
+        + ((usage.reasoningTokens || 0) > 0 ? '（含推理 ' + formatTokens(usage.reasoningTokens) + '）' : ''),
+      sourceSummaryLine(usage.bySource),
     ];
     for (const item of usage.byModel || []) {
       lines.push(item.model + '：' + item.calls + ' 次 ¥' + formatCost(item.cost));
@@ -1675,9 +1703,10 @@
     const lines = [
       '当前对话估算（官方价目与峰谷，非实际扣费）¥' + formatCost(usage.cost),
       '模型调用 ' + usage.calls + ' 次',
-      '输入 未命中 ' + formatTokens((usage.inputTokens || 0) + (usage.cacheWriteTokens || 0))
-        + ' / 命中 ' + formatTokens(usage.cacheReadTokens || 0),
-      '输出 ' + formatTokens(usage.outputTokens || 0),
+      cacheInputSummary(usage),
+      '输出 ' + formatTokens(usage.outputTokens || 0)
+        + ((usage.reasoningTokens || 0) > 0 ? '（含推理 ' + formatTokens(usage.reasoningTokens) + '）' : ''),
+      sourceSummaryLine(usage.bySource),
     ];
     for (const item of usage.byModel || []) {
       lines.push(item.model + '：' + item.calls + ' 次 ¥' + formatCost(item.cost));
@@ -1742,10 +1771,22 @@
         `${row.calls} 次 · 输出 ${formatTokenCN(row.outputTokens)} · 缓存读 ${formatTokenCN(row.cacheReadTokens)}（${cacheRatio}%）`,
       );
       card.append(top, sub);
+      const write1h = row.cacheWrite1hTokens || 0;
+      const write5m = row.cacheWrite5mTokens !== undefined
+        ? row.cacheWrite5mTokens
+        : Math.max(0, (row.cacheWriteTokens || 0) - write1h);
+      const writeDetail = (row.cacheWriteTokens || 0) > 0
+        ? (write1h > 0
+          ? `（5m ${write5m.toLocaleString('en-US')} / 1h ${write1h.toLocaleString('en-US')}）`
+          : '')
+        : '';
+      const outputDetail = (row.reasoningTokens || 0) > 0
+        ? `（含推理 ${row.reasoningTokens.toLocaleString('en-US')}）`
+        : '';
       card.title = [
         `${row.vendor} · ${row.model}`,
         `调用 ${row.calls} 次`,
-        `总 Token ${row.totalTokens.toLocaleString('en-US')}（输入侧 ${row.inputSideTokens.toLocaleString('en-US')} = 未命中 ${row.inputTokens.toLocaleString('en-US')} + 缓存读 ${row.cacheReadTokens.toLocaleString('en-US')} + 缓存写 ${row.cacheWriteTokens.toLocaleString('en-US')}；输出 ${row.outputTokens.toLocaleString('en-US')}）`,
+        `总 Token ${row.totalTokens.toLocaleString('en-US')}（输入侧 ${row.inputSideTokens.toLocaleString('en-US')} = 未命中 ${row.inputTokens.toLocaleString('en-US')} + 缓存读 ${row.cacheReadTokens.toLocaleString('en-US')} + 缓存写 ${row.cacheWriteTokens.toLocaleString('en-US')}${writeDetail}；输出 ${row.outputTokens.toLocaleString('en-US')}${outputDetail}）`,
         row.cost > 0 ? `估算费用 ¥${formatCost(row.cost)}（按内置价目与峰谷/缓存折扣，非实际扣费）` : '该模型暂无计价（Token 计数不受影响）',
       ].join('\n');
       list.append(card);

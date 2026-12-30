@@ -27,6 +27,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { DatabaseSync } from 'node:sqlite'
 import { aggregateTranscript, readSessionEventsFile, type TranscriptItem } from './search.ts'
 import { withQueryInstruction, type EmbeddingProvider } from './embeddings.ts'
+import { usageFromOpenAiResponse, type UsageSample } from './usage.ts'
 
 export type KnowledgeKind = 'user' | 'assistant' | 'tool' | 'document'
 
@@ -1385,6 +1386,8 @@ export interface KnowledgeAnswer {
   answer: string
   model: string
   sources: Array<Pick<KnowledgeHit, 'id' | 'sessionId' | 'title' | 'ts' | 'kind' | 'snippet'>>
+  /** Provider-reported usage in the ledger's disjoint convention, when present. */
+  usage?: UsageSample
 }
 
 /**
@@ -1438,11 +1441,13 @@ export async function answerKnowledge(options: AnswerKnowledgeOptions): Promise<
   const payload = (await response.json()) as {
     model?: string
     choices?: Array<{ message?: { content?: string } }>
+    usage?: unknown
   }
   const answer = payload.choices?.[0]?.message?.content
   if (typeof answer !== 'string' || !answer.trim()) {
     throw new Error('knowledge answer upstream returned an empty message')
   }
+  const usage = usageFromOpenAiResponse(payload.usage, payload.model || model)
   return {
     answer: answer.trim(),
     model: payload.model || model,
@@ -1454,5 +1459,6 @@ export async function answerKnowledge(options: AnswerKnowledgeOptions): Promise<
       kind: hit.kind,
       snippet: hit.snippet,
     })),
+    ...(usage === null ? {} : { usage }),
   }
 }

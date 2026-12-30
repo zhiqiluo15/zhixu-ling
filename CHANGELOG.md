@@ -2,6 +2,12 @@
 
 版本号遵循语义化版本（主版本.次版本.修订号）。开发期的 `1.3.0-dev.*` 迭代全部合并为 `1.0.0` 首个公开基线；实现细节以 `docs/MAP.md`（实现地图）与 `docs/DECISIONS.md`（决策台账）为准。
 
+## [Unreleased]
+
+### 修复
+
+- **计费正确性：缓存写入 TTL 分档 + reasoning 透传 + 旁路云调用入账（MAP 已同步）**：原实现把全部 `cacheWriteTokens` 按未命中输入价计，遇到 Kimi K3 系列 1h 写入（官方 2×未命中价）与 MiniMax-M2.7 系列 Anthropic 主动缓存写入（1.25×）会少算；对话沉淀与知识库问答的云调用也完全绕开账本。改动：① 智序上游补丁 `TokenUsage` 增可选 `cacheWrite5mTokens`/`cacheWrite1hTokens`、pi-ai `mapUsage` 读取 `cacheWrite1h`/`reasoning` 并从 Kimi 响应头 `Msh-Usage-Cache-Write-Tokens-5m/1h` 拆分写入、ACP `_zhixu/session_event` 转发非零新字段（智序仓同批提交，见其 `DECISIONS` 第 8 节第 13 条与 `ZHIXU.md §19`）；② 智灵 `src/usage.ts` 价格带支持可选 `cacheWrite5m`/`cacheWrite1h`/`cacheStorage`，`costOf` 按 TTL 分档计价（1h 缺价目返回 null 不猜价；`cacheStorageTokens` 仅预留不计价），新增 `usageFromOpenAiResponse()` 把 DeepSeek/OpenAI 兼容响应 usage 归一为互斥口径；③ `pricing.json` 补 Kimi K3 四模型 `cacheWrite5m`/`cacheWrite1h`（k3.2-flash 2/4、k3.1-pro 13/26、k3.1-pro-highspeed 26/52、k3 20/40）与 MiniMax-M2.7/M2.7-highspeed `cacheWrite5m: 2.625`；④ `usage-ledger.ts` 账本条目保留新字段与 `source`（`session`/`distill`/`ask`），`today()`/`session()`/`modelTokenUsage()` 汇总 TTL 拆分、reasoning 与 `bySource`；⑤ `src/distill.ts` 与 `src/knowledge.ts` 解析云响应 `usage`，`server.ts` 以 `distill:<uuid>`/`ask:<uuid>` 记入同一账本（本机 Ollama 不入账），`usage.today` 等返回 `bySource`；⑥ `web/index.html` 的耗费 badge tooltip 展示 5m/1h 缓存写、推理 token 与来源行，各模型卡 tooltip 展示 TTL 拆分/推理明细（无新增常驻文案）。测试：`usage.test.ts` +3（TTL 价格与缺价目不计价、OpenAI usage 归一、账本 TTL/推理/来源汇总）、`zhixu-ext.test.ts` 增新字段转发断言、`distill.test.ts`/`knowledge.test.ts` 假云带 usage 并断言 `bySource` 入账；`npm run typecheck` 0、全量 **314/314**。**边界**：`cacheStorage` 暂不计价（GLM 缓存存储限时免费且接口不逐请求返回）；未拆分厂商的旧记录按 5m/未命中价兼容；本轮不含 TTL 自适应下发、工具输出压缩与缓存看板新面板（后续批次）。
+
 ## [1.1.0] - 2026-12-30
 
 > 2026-12-30 定版（对应 main 提交 `095c637`，CI run 52654653074 通过）。本版汇总 v1.0.0 后的模型目录精简、知识库增量刷新与体检、前端性能/交互打磨、热更新与网关看护、通用 MCP 插槽、能力中心与工具契约浏览器、智觉图片/音乐工具链，以及图片/音频/视频预览能力。

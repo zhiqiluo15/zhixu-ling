@@ -53,7 +53,11 @@ function makeKnowledgeFetch(calls: CloudCall[], marker = '紫袋鼠42') {
     return {
       ok: true,
       status: 200,
-      json: async () => ({ model: 'deepseek-flash', choices: [{ message: { content } }] }),
+      json: async () => ({
+        model: 'deepseek-flash',
+        choices: [{ message: { content } }],
+        usage: { prompt_tokens: 1000, completion_tokens: 50, prompt_cache_hit_tokens: 800 },
+      }),
     }
   }) as unknown as typeof fetch
 }
@@ -142,6 +146,11 @@ test('knowledge.distill writes a frontmatter note, indexes it as distilled and s
     const hit = search.data.hits.find((h: any) => h.distilled === true)
     assert.ok(hit, 'distilled note appears in local retrieval with the badge flag')
     assert.ok(hit.path?.startsWith(`${DISTILL_DIR}/`), 'wire hit carries vault-relative path')
+
+    const today = await client.request('usage.today')
+    const distillSource = today.data.bySource.find((item: any) => item.source === 'distill')
+    assert.equal(distillSource?.calls, 1, 'distillation cloud call is recorded in the ledger')
+    assert.equal(today.data.cacheReadTokens, 800, 'provider cache hit tokens are retained')
   } finally {
     client.close()
     await env.cleanup()

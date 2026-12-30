@@ -619,3 +619,9 @@
 - **文案筛子（后续默认遵守）**：用户可见文案只保留①完成任务所需状态/操作/错误，②理解能力边界与产物去向所必需的元信息，③成本/权限/不可逆动作的明确提示；删除内部架构名、路径、命令、开发流程/历史、自我标榜的「强大/全能/完整契约」、重复解释控件显而易见行为的句子和免责腔。技术 Schema/工具名保留在点开的契约浏览器中，但不占据卡片、按钮和说明书正文；悬停 title 可承载低频技术细节。
 - **同批收敛**：智觉 tagline 压成一句用户可懂的能力枚举；删除能力工具栏口号；说明书按钮去工具名、弹窗去 badge/调用来源/计费声明；内置工具 Schema 空态与媒体预览头部提示缩短。智觉仓 `skills/zhijue-director/SKILL.md` §6 同步消除「5 工具/未注册」漂移，改为当前 7 工具与受众分层原则（该文件仍主要服务导演 agent）。
 - **验证**：TDD 更新 capabilities/web-ui 断言并新增 `toProductGuideText` 单测；typecheck 0、全量 **311/311**、map/decisions/frontend-hygiene **10/10**；真机浏览器复核说明书弹窗与能力卡。
+
+### 计费正确性：缓存写入 TTL 分档与旁路云调用入账（2026-12-30，用户批准成本优化 P0）
+
+- **问题**：五家厂商缓存写入规则不同——Kimi K3 系列按 5m/1h 两档计费（5m=1×输入价、1h=2×输入价，官方上下文缓存文档），且 Chat Completions 只在响应头 `Msh-Usage-Cache-Write-Tokens-5m/1h` 给出拆分；MiniMax-M2.7 系列 Anthropic 主动缓存写入 1.25×（2.625 元）；DeepSeek/GLM/hy4/MiniMax M3·M4 被动缓存无写入费。原 `usage.ts` 把全部 `cacheWriteTokens` 当未命中输入计，遇到 Kimi 1h 与 MiniMax 主动写会少算；对话沉淀与知识库问答的云端生成调 `/chat/completions` 却不记入 `UsageLedger`，造成“今日耗费/命中率”漏账。
+- **决定**：账本与计价采用**可拆分的供应商口径**而不是把写入混进未命中：`PriceBand` 可选 `cacheWrite5m`/`cacheWrite1h`/`cacheStorage`（后两项缺失时 1h 写入返回 null 不猜价；`cacheStorageTokens` 仅预留，GLM 当前限时免费且无逐请求字段）；`UsageSample`/账本条目可选 `cacheWrite5mTokens`/`cacheWrite1hTokens`/`reasoningTokens`/`source`（`session`|`distill`|`ask`，缺省按 session，旧记录按 `cacheWriteTokens - cacheWrite1hTokens` 兼容为 5m）；`usageFromOpenAiResponse()` 统一 OpenAI 兼容旁路响应口径（DeepSeek `prompt_cache_hit_tokens`、`prompt_tokens_details.cached_tokens/cache_write_tokens`，`inputTokens=prompt-hit-write`）。`distill`/`knowledge.ask` 仅云端成功响应带 usage 时入账（`distill:<uuid>`/`ask:<uuid>`），本机 Ollama 不入账；`usage.today`/`session` 提供 `bySource` 来源拆分。
+- **验证与边界**：`pricing.json` 补 Kimi K3 四模型 5m/1h 与 MiniMax-M2.7 两项主动写价并更新 note；`usage.test.ts` +3、`zhixu-ext.test.ts`/`distill.test.ts`/`knowledge.test.ts` 更新假响应断言；typecheck 0、全量 **314/314**。未做：自适应 TTL 下发（Kimi 首写锁定、其余厂商不支持，需先做会话 gap/复用统计）、工具输出稳定封顶压缩、缓存看板新面板与 miss 归因、辅助模型/子代理搭配（后续批次）。

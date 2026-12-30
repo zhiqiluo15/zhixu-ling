@@ -30,6 +30,10 @@ function numberOrZero(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
 }
 
+function positiveOrUndefined(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
+}
+
 function applyUsageEvent(event: Record<string, unknown>): NormalizedEvent | null {
   const inputTokens = numberOrZero(event.inputTokens)
   const outputTokens = numberOrZero(event.outputTokens)
@@ -37,6 +41,9 @@ function applyUsageEvent(event: Record<string, unknown>): NormalizedEvent | null
   const cacheWriteTokens = numberOrZero(event.cacheWriteTokens)
   if (inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens <= 0) return null
   const contextInputTokens = inputTokens + cacheReadTokens + cacheWriteTokens
+  const cacheWrite5mTokens = positiveOrUndefined(event.cacheWrite5mTokens)
+  const cacheWrite1hTokens = positiveOrUndefined(event.cacheWrite1hTokens)
+  const reasoningTokens = positiveOrUndefined(event.reasoningTokens)
   return {
     type: 'telemetry',
     ...(typeof event.turn === 'number' ? { turn: event.turn } : {}),
@@ -47,6 +54,9 @@ function applyUsageEvent(event: Record<string, unknown>): NormalizedEvent | null
     outputTokens,
     cacheReadTokens,
     cacheWriteTokens,
+    ...(cacheWrite5mTokens === undefined ? {} : { cacheWrite5mTokens }),
+    ...(cacheWrite1hTokens === undefined ? {} : { cacheWrite1hTokens }),
+    ...(reasoningTokens === undefined ? {} : { reasoningTokens }),
     stepDurationMs: finiteOrNull(event.stepDurationMs),
     tokensPerSecond: finiteOrNull(event.tokensPerSecond),
     contextInputTokens,
