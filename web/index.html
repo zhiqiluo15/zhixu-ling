@@ -886,6 +886,7 @@
   .model-usage { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 7px; min-height: 0; }
   .model-usage-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
   .mu-title { font-size: 10.5px; font-weight: 650; letter-spacing: 0.04em; color: var(--faint); }
+  .mu-cache { font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; }
   .mu-seg { display: inline-flex; flex: 0 0 auto; border: 1px solid var(--accent-line); border-radius: 8px; overflow: hidden; }
   .mu-seg-btn {
     border: 0; background: transparent; color: var(--muted); font-family: inherit;
@@ -1213,6 +1214,7 @@
               <button type="button" class="mu-seg-btn active" data-days="0">全部</button>
             </div>
           </div>
+          <div class="mu-cache" id="model-usage-cache" title="按所选范围的缓存命中率、读写比、写入摊销、TTL 分布与预估节省（估算，非实际扣费）">缓存命中 -</div>
           <div class="mu-list-wrap" id="model-usage-wrap">
             <div id="model-usage-list" class="model-usage-list"><div class="mu-empty">加载中…</div></div>
           </div>
@@ -1453,7 +1455,44 @@
     return line;
   }
 
-  /** 今日/会话费用说明里的来源行（旁路云调用入账后单列，避免看起来漏账）。 */
+  /** 缓存口径一行的可见摘要（详情收进 title，不铺解释文字）。 */
+  function cacheSummaryText(usage) {
+    if (!usage || !usage.calls) return '缓存命中 -';
+    const hit = ((usage.hitRate || 0) * 100).toFixed(1);
+    return '缓存命中 ' + hit + '% · 净省 ¥' + formatCost(usage.estimatedSavings || 0);
+  }
+
+  /** 缓存健康度悬停详情：命中率、读写比、写入摊销、TTL 分布、成本拆分、预估节省。 */
+  function cacheSummaryTitle(usage) {
+    if (!usage || !usage.calls) return '所选范围暂无模型调用记录';
+    const read = usage.cacheReadTokens || 0;
+    const write = usage.cacheWriteTokens || 0;
+    const write1h = usage.cacheWrite1hTokens || 0;
+    const write5m = usage.cacheWrite5mTokens !== undefined ? usage.cacheWrite5mTokens : Math.max(0, write - write1h);
+    const lines = ['缓存命中率 ' + ((usage.hitRate || 0) * 100).toFixed(1) + '%（缓存读 / 输入侧；输入侧含未命中、缓存读、缓存写）'];
+    if (write > 0) {
+      const ratio = read / write;
+      lines.push('读写比 ' + ratio.toFixed(2) + '（缓存读 / 缓存写；每写入 1 token 换回 ' + ratio.toFixed(2) + ' 次缓存读）');
+      const pct5m = Math.round(write5m * 100 / write);
+      lines.push('TTL 分布：5m ' + pct5m + '% · 1h ' + (100 - pct5m) + '%（按写入 token）');
+    } else if (read > 0) {
+      lines.push('读写比：本范围无缓存写入（只命中已有缓存）');
+    }
+    const split = usage.costSplit;
+    if (split) {
+      lines.push('成本拆分（估算）：未命中 ¥' + formatCost(split.inputMiss) + ' / 缓存读 ¥' + formatCost(split.cacheRead)
+        + ' / 缓存写 ¥' + formatCost(split.cacheWrite) + ' / 输出 ¥' + formatCost(split.output));
+    }
+    lines.push('预估节省 ¥' + formatCost(usage.estimatedSavings || 0) + '（相对全部输入按未命中价计费的基线；估算非扣费）');
+    return lines.join('\n');
+  }
+
+  /** 今日/会话费用说明里的缓存与来源行（旁路云调用入账后单列，避免看起来漏账）。 */
+  function cacheSummaryLine(usage) {
+    if (!usage || !usage.calls) return '';
+    return '缓存命中 ' + ((usage.hitRate || 0) * 100).toFixed(1) + '% · 预估节省 ¥' + formatCost(usage.estimatedSavings || 0);
+  }
+
   function sourceSummaryLine(sources) {
     if (!Array.isArray(sources) || sources.length === 0) return '';
     if (sources.length === 1 && sources[0].source === 'session') return '';
@@ -1643,6 +1682,7 @@
       '日期：' + usage.date + '（北京时间）',
       '模型调用 ' + usage.calls + ' 次，估算 ¥' + formatCost(usage.cost),
       cacheInputSummary(usage),
+      cacheSummaryLine(usage),
       '输出 ' + formatTokens(usage.outputTokens || 0)
         + ((usage.reasoningTokens || 0) > 0 ? '（含推理 ' + formatTokens(usage.reasoningTokens) + '）' : ''),
       sourceSummaryLine(usage.bySource),
@@ -1704,6 +1744,7 @@
       '当前对话估算（官方价目与峰谷，非实际扣费）¥' + formatCost(usage.cost),
       '模型调用 ' + usage.calls + ' 次',
       cacheInputSummary(usage),
+      cacheSummaryLine(usage),
       '输出 ' + formatTokens(usage.outputTokens || 0)
         + ((usage.reasoningTokens || 0) > 0 ? '（含推理 ' + formatTokens(usage.reasoningTokens) + '）' : ''),
       sourceSummaryLine(usage.bySource),
@@ -1751,6 +1792,11 @@
   function renderModelUsage(data) {
     const list = $('model-usage-list');
     if (!list || !data) return;
+    const cacheEl = $('model-usage-cache');
+    if (cacheEl) {
+      cacheEl.textContent = cacheSummaryText(data.totals);
+      cacheEl.title = cacheSummaryTitle(data.totals);
+    }
     list.replaceChildren();
     const rows = data.rows || [];
     if (!rows.length) {

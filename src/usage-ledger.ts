@@ -1,7 +1,15 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { canonicalModelId } from './model-options.ts'
-import { beijingDate, costOf, type PricingTable, type UsageSample, type UsageSource } from './usage.ts'
+import {
+  beijingDate,
+  cacheSavingsOf,
+  costBreakdownOf,
+  type PricingTable,
+  type UsageCostBreakdown,
+  type UsageSample,
+  type UsageSource,
+} from './usage.ts'
 
 function optionalPositiveInt(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.trunc(value) : undefined
@@ -35,7 +43,28 @@ export function vendorOfModel(model: string): string {
   return '其他'
 }
 
-export interface ModelTokenRow {
+/** Cache health metrics attached to a range or a model row. */
+export interface UsageCacheMetrics {
+  /** cacheReadTokens / inputSideTokens (0 when there is no input-side token). */
+  hitRate: number
+  /** Estimated CNY saved versus pricing all input-side tokens at the miss rate (0 for unpriced calls). */
+  estimatedSavings: number
+  /** Estimated CNY cost split; component sum equals the priced cost. */
+  costSplit: UsageCostBreakdown
+}
+
+function emptyCostSplit(): UsageCostBreakdown {
+  return { inputMiss: 0, cacheRead: 0, cacheWrite: 0, output: 0 }
+}
+
+function addCostSplit(target: UsageCostBreakdown, part: UsageCostBreakdown): void {
+  target.inputMiss += part.inputMiss
+  target.cacheRead += part.cacheRead
+  target.cacheWrite += part.cacheWrite
+  target.output += part.output
+}
+
+export interface ModelTokenRow extends UsageCacheMetrics {
   /** Canonical model id (legacy aliases merged, e.g. deepseek-v4-flash -> deepseek-flash). */
   model: string
   vendor: string
@@ -72,7 +101,7 @@ export interface ModelTokenUsage {
     inputSideTokens: number
     totalTokens: number
     cost: number
-  }
+  } & UsageCacheMetrics
   rows: ModelTokenRow[]
 }
 
@@ -97,7 +126,7 @@ export interface UsageSourceSummary {
   outputTokens: number
 }
 
-export interface UsageSummary {
+export interface UsageSummary extends UsageCacheMetrics {
   date: string
   currency: 'CNY'
   cost: number
@@ -115,7 +144,7 @@ export interface UsageSummary {
   pricingNote: string
 }
 
-export interface SessionUsageSummary {
+export interface SessionUsageSummary extends UsageCacheMetrics {
   sessionId: string
   currency: 'CNY'
   cost: number
@@ -137,6 +166,7 @@ type UsageTotals = Pick<
   UsageSummary,
   | 'cost' | 'calls' | 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheWriteTokens'
   | 'cacheWrite5mTokens' | 'cacheWrite1hTokens' | 'reasoningTokens' | 'byModel' | 'bySource' | 'unknownModels'
+  | 'hitRate' | 'estimatedSavings' | 'costSplit'
 >
 
 function summarizeSamples(samples: Array<UsageSample & { ts: number }>, pricing: PricingTable): UsageTotals {
@@ -150,6 +180,9 @@ function summarizeSamples(samples: Array<UsageSample & { ts: number }>, pricing:
     cacheWrite5mTokens: 0,
     cacheWrite1hTokens: 0,
     reasoningTokens: 0,
+    hitRate: 0,
+    estimatedSavings: 0,
+    costSplit: emptyCostSplit(),
     byModel: [],
     bySource: [],
     unknownModels: [],
@@ -180,13 +213,17 @@ function summarizeSamples(samples: Array<UsageSample & { ts: number }>, pricing:
     sourceBucket.outputTokens += sample.outputTokens || 0
     bySource.set(source, sourceBucket)
 
-    const cost = costOf(sample, sample.ts, pricing)
-    if (cost === null) {
+    const breakdown = costBreakdownOf(sample, sample.ts, pricing)
+    if (breakdown === null) {
       const model = sample.model || '（未知模型）'
       if (!totals.unknownModels.includes(model)) totals.unknownModels.push(model)
       continue
     }
+    const cost = breakdown.inputMiss + breakdown.cacheRead + breakdown.cacheWrite + breakdown.output
     totals.cost += cost
+    addCostSplit(totals.costSplit, breakdown)
+    const savings = cacheSavingsOf(sample, sample.ts, pricing)
+    if (savings !== null) totals.estimatedSavings += savings
     sourceBucket.cost += cost
     const model = sample.model as string
     const bucket = byModel.get(model) ?? { model, calls: 0, cost: 0, outputTokens: 0 }
@@ -195,6 +232,8 @@ function summarizeSamples(samples: Array<UsageSample & { ts: number }>, pricing:
     bucket.outputTokens += sample.outputTokens || 0
     byModel.set(model, bucket)
   }
+  const inputSide = totals.inputTokens + totals.cacheReadTokens + totals.cacheWriteTokens
+  totals.hitRate = inputSide > 0 ? totals.cacheReadTokens / inputSide : 0
   totals.byModel = [...byModel.values()].sort((a, b) => b.cost - a.cost)
   totals.bySource = [...bySource.values()].sort((a, b) => b.cost - a.cost || b.calls - a.calls)
   return totals
@@ -389,6 +428,9 @@ export class UsageLedger {
       inputSideTokens: 0,
       totalTokens: 0,
       cost: 0,
+      hitRate: 0,
+      estimatedSavings: 0,
+      costSplit: emptyCostSplit(),
     }
     const round2 = (value: number): number => Math.round(value * 100) / 100
 
@@ -439,6 +481,9 @@ export class UsageLedger {
             inputSideTokens: 0,
             totalTokens: 0,
             cost: 0,
+            hitRate: 0,
+            estimatedSavings: 0,
+            costSplit: emptyCostSplit(),
           }
           rows.set(model, row)
         }
@@ -453,10 +498,18 @@ export class UsageLedger {
         row.inputSideTokens += inputSide
         row.totalTokens += total
 
-        const cost = costOf(entry, entry.ts, this.pricing)
-        if (cost !== null) {
+        const breakdown = costBreakdownOf(entry, entry.ts, this.pricing)
+        if (breakdown !== null) {
+          const cost = breakdown.inputMiss + breakdown.cacheRead + breakdown.cacheWrite + breakdown.output
           row.cost += cost
           totals.cost += cost
+          addCostSplit(row.costSplit, breakdown)
+          addCostSplit(totals.costSplit, breakdown)
+          const savings = cacheSavingsOf(entry, entry.ts, this.pricing)
+          if (savings !== null) {
+            row.estimatedSavings += savings
+            totals.estimatedSavings += savings
+          }
         }
 
         totals.calls += 1
@@ -472,10 +525,35 @@ export class UsageLedger {
       }
     }
 
+    const roundSplit = (split: UsageCostBreakdown): UsageCostBreakdown => ({
+      inputMiss: round2(split.inputMiss),
+      cacheRead: round2(split.cacheRead),
+      cacheWrite: round2(split.cacheWrite),
+      output: round2(split.output),
+    })
+    for (const row of rows.values()) {
+      row.hitRate = row.inputSideTokens > 0 ? row.cacheReadTokens / row.inputSideTokens : 0
+    }
+    totals.hitRate = totals.inputSideTokens > 0 ? totals.cacheReadTokens / totals.inputSideTokens : 0
     const rowList = [...rows.values()]
       .sort((a, b) => b.totalTokens - a.totalTokens || b.calls - a.calls || a.model.localeCompare(b.model))
-      .map(row => ({ ...row, cost: round2(row.cost) }))
+      .map(row => ({
+        ...row,
+        cost: round2(row.cost),
+        estimatedSavings: round2(row.estimatedSavings),
+        costSplit: roundSplit(row.costSplit),
+      }))
 
-    return { days, dates, totals: { ...totals, cost: round2(totals.cost) }, rows: rowList }
+    return {
+      days,
+      dates,
+      totals: {
+        ...totals,
+        cost: round2(totals.cost),
+        estimatedSavings: round2(totals.estimatedSavings),
+        costSplit: roundSplit(totals.costSplit),
+      },
+      rows: rowList,
+    }
   }
 }

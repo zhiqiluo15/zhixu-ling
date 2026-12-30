@@ -1190,7 +1190,8 @@ test('sidebar per-model token panel renders ledger rows and range switching work
     writeFileSync(join(usageDir, `${beijingDate(Date.now())}.jsonl`), [
       JSON.stringify({ key: 'ui-1:seq1', ts: Date.now(), model: 'deepseek-v4-flash', inputTokens: 1200, outputTokens: 300, cacheReadTokens: 40_000, cacheWriteTokens: 0 }),
       JSON.stringify({ key: 'ui-2:seq1', ts: Date.now(), model: 'glm-5.4', inputTokens: 200, outputTokens: 80, cacheReadTokens: 0, cacheWriteTokens: 0 }),
-      ...Array.from({ length: 8 }, (_, i) => JSON.stringify({
+      JSON.stringify({ key: 'ui-3:seq1', ts: Date.now(), model: 'kimi-k3.2-flash', inputTokens: 300, outputTokens: 100, cacheReadTokens: 20_000, cacheWriteTokens: 1500, cacheWrite5mTokens: 1000, cacheWrite1hTokens: 500 }),
+      ...Array.from({ length: 7 }, (_, i) => JSON.stringify({
         key: `ui-extra-${i + 1}:seq1`,
         ts: Date.now(),
         model: `zz-scroll-test-${String.fromCharCode(97 + i)}`,
@@ -1218,6 +1219,12 @@ test('sidebar per-model token panel renders ledger rows and range switching work
     assert.ok(listEl, 'model usage list rendered')
     const rows = window.document.querySelectorAll('#model-usage-list .mu-row')
     assert.equal(rows.length, 10, 'every model row renders into the list (no 8-row truncation footnote)')
+    const cacheLine = window.document.querySelector<HTMLElement>('#model-usage-cache')
+    assert.ok(cacheLine && cacheLine.textContent?.includes('缓存命中'), 'cache health summary line rendered')
+    assert.ok(cacheLine?.textContent?.includes('净省 ¥'), 'cache savings shown in the summary line')
+    assert.ok(cacheLine?.title.includes('读写比'), 'read/write ratio moved into the hover title')
+    assert.ok(cacheLine?.title.includes('TTL 分布：5m 67% · 1h 33%'), 'TTL write distribution shown when writes exist')
+    assert.ok(cacheLine?.title.includes('预估节省'), 'estimated savings explanation in hover title')
     assert.equal(window.document.body.textContent?.includes('未展开'), false, 'old overflow footnote is gone')
     assert.ok(window.document.getElementById('model-usage-wrap')?.contains(listEl), 'list wrapped for edge-fade affordance')
     assert.ok(window.document.querySelector('.status-group-cost #model-usage'), 'cost group joins the rail flex-shrink chain so only the list scrolls')

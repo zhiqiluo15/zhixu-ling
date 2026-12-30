@@ -248,13 +248,22 @@ export function isPeak(at: number, table: PricingTable): boolean {
   return table.windows.some(window => minutes >= window.startMinute && minutes < window.endMinute)
 }
 
+/** 单次调用估算费用拆分（元）；分项之和等于 `costOf`。 */
+export interface UsageCostBreakdown {
+  /** 未缓存输入（缓存未命中）费用。 */
+  inputMiss: number
+  /** 缓存读取费用。 */
+  cacheRead: number
+  /** 缓存写入费用（5m/1h 合计）。 */
+  cacheWrite: number
+  /** 输出费用（含推理 token）。 */
+  output: number
+}
+
 /**
- * 单次调用费用（元）。DSH 的 usage 计数互不重叠：`inputTokens` 只含未缓存输入，
- * 缓存命中/写入单独报告；缓存写入按 TTL 档位分别计价（5m 缺省按未命中价，
- * 1h 必须有显式价目，否则返回 null 不猜价）。未知模型 / 尚无生效价格返回 null。
- * `cacheStorageTokens` 目前无逐请求时长来源，不参与单次计价（GLM 存储当前限时免费）。
+ * 单次调用费用拆分（元）。与 `costOf` 同口径、同校验；未知模型或 1h 写入缺价目返回 null。
  */
-export function costOf(sample: UsageSample, at: number, table: PricingTable): number | null {
+export function costBreakdownOf(sample: UsageSample, at: number, table: PricingTable): UsageCostBreakdown | null {
   const pricing = pricingFor(sample.model, at, table)
   if (!pricing) return null
   const band = isPeak(at, table) ? pricing.peak : pricing.offPeak
@@ -263,15 +272,42 @@ export function costOf(sample: UsageSample, at: number, table: PricingTable): nu
   const write5m = sample.cacheWrite5mTokens !== undefined
     ? Math.max(0, sample.cacheWrite5mTokens)
     : Math.max(0, sample.cacheWriteTokens - write1h)
-  const hit = sample.cacheReadTokens
-  const miss = sample.inputTokens
   const write5Rate = band.cacheWrite5m ?? band.cacheMiss
   const write1Rate = band.cacheWrite1h ?? band.cacheMiss
-  return (hit * band.cacheHit
-    + miss * band.cacheMiss
-    + write5m * write5Rate
-    + write1h * write1Rate
-    + sample.outputTokens * band.output) / 1_000_000
+  return {
+    inputMiss: sample.inputTokens * band.cacheMiss / 1_000_000,
+    cacheRead: sample.cacheReadTokens * band.cacheHit / 1_000_000,
+    cacheWrite: (write5m * write5Rate + write1h * write1Rate) / 1_000_000,
+    output: sample.outputTokens * band.output / 1_000_000,
+  }
+}
+
+/**
+ * 单次调用费用（元）。DSH 的 usage 计数互不重叠：`inputTokens` 只含未缓存输入，
+ * 缓存命中/写入单独报告；缓存写入按 TTL 档位分别计价（5m 缺省按未命中价，
+ * 1h 必须有显式价目，否则返回 null 不猜价）。未知模型 / 尚无生效价格返回 null。
+ * `cacheStorageTokens` 目前无逐请求时长来源，不参与单次计价（GLM 存储当前限时免费）。
+ */
+export function costOf(sample: UsageSample, at: number, table: PricingTable): number | null {
+  const breakdown = costBreakdownOf(sample, at, table)
+  return breakdown === null
+    ? null
+    : breakdown.inputMiss + breakdown.cacheRead + breakdown.cacheWrite + breakdown.output
+}
+
+/**
+ * 缓存预估节省（元）：把全部输入侧 token（未命中 + 缓存读 + 缓存写）都按未命中输入价计费
+ * 的基线，减去实际输入侧费用。输出费用两侧相同，不计入。未知模型/缺价目返回 null。
+ */
+export function cacheSavingsOf(sample: UsageSample, at: number, table: PricingTable): number | null {
+  const pricing = pricingFor(sample.model, at, table)
+  if (!pricing) return null
+  const breakdown = costBreakdownOf(sample, at, table)
+  if (breakdown === null) return null
+  const band = isPeak(at, table) ? pricing.peak : pricing.offPeak
+  const inputSide = sample.inputTokens + sample.cacheReadTokens + sample.cacheWriteTokens
+  const baselineInput = inputSide * band.cacheMiss / 1_000_000
+  return baselineInput - (breakdown.inputMiss + breakdown.cacheRead + breakdown.cacheWrite)
 }
 
 function nonNegativeInt(value: unknown): number {

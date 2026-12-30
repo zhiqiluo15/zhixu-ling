@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url'
 import { UsageLedger } from '../src/usage-ledger.ts'
 import {
   beijingDate,
+  cacheSavingsOf,
+  costBreakdownOf,
   costOf,
   isPeak,
   loadPricingConfig,
@@ -198,6 +200,23 @@ test('cache write TTL pricing: Kimi 1h charges 2x miss, MiniMax active cache wri
   }, at, noOneHour), null)
 })
 
+test('costBreakdownOf and cacheSavingsOf stay consistent with costOf', () => {
+  const at = beijingMs(2026, 12, 30, 20)
+  const sample = {
+    model: 'kimi-k3.2-flash', inputTokens: 1000, outputTokens: 200, cacheReadTokens: 5000, cacheWriteTokens: 300,
+    cacheWrite5mTokens: 100, cacheWrite1hTokens: 200,
+  }
+  const breakdown = costBreakdownOf(sample, at, PRICING)
+  assert.ok(breakdown)
+  assert.equal(costOf(sample, at, PRICING), breakdown.inputMiss + breakdown.cacheRead + breakdown.cacheWrite + breakdown.output)
+  const savings = cacheSavingsOf(sample, at, PRICING)
+  assert.ok(savings !== null && savings > 0)
+  // 5m write equals miss price and 1h write costs 2×; 1h writes reduce the saving relative to all-miss baseline.
+  const only5m = cacheSavingsOf({ ...sample, cacheWrite5mTokens: 300, cacheWrite1hTokens: 0 }, at, PRICING)
+  assert.ok(only5m !== null && only5m !== savings)
+  assert.equal(costBreakdownOf({ ...sample, model: 'nope' }, at, PRICING), null)
+})
+
 test('usageFromOpenAiResponse maps DeepSeek/OpenAI cache fields into disjoint ledger counts', () => {
   assert.deepEqual(
     usageFromOpenAiResponse({
@@ -255,6 +274,14 @@ test('ledger keeps TTL write split, reasoning and side-task source through summa
     assert.equal(summary.reasoningTokens, 4)
     const expectedCost = (100 * 2 + 900 * 0.04 + 200 * 2 + 300 * 4 + 10 * 8 + 200 * 1 + 20 * 4) / 1e6
     assert.ok(Math.abs(summary.cost - expectedCost) < 1e-12, `expected ${expectedCost}, got ${summary.cost}`)
+    assert.ok(Math.abs(summary.hitRate - 900 / 1700) < 1e-12)
+    assert.ok(Math.abs(summary.costSplit.inputMiss - (100 * 2 + 200 * 1) / 1e6) < 1e-12)
+    assert.ok(Math.abs(summary.costSplit.cacheRead - 900 * 0.04 / 1e6) < 1e-12)
+    assert.ok(Math.abs(summary.costSplit.cacheWrite - (200 * 2 + 300 * 4) / 1e6) < 1e-12)
+    assert.ok(Math.abs(summary.costSplit.output - (10 * 8 + 20 * 4) / 1e6) < 1e-12)
+    // Baseline prices all input-side tokens at the miss rate: 1500*2 (Kimi) + 200*1 (DeepSeek) minus actual input-side cost.
+    const expectedSavings = (1500 * 2 + 200 * 1 - (100 * 2 + 900 * 0.04 + 200 * 2 + 300 * 4 + 200 * 1)) / 1e6
+    assert.ok(Math.abs(summary.estimatedSavings - expectedSavings) < 1e-12)
     assert.deepEqual(summary.bySource.map(item => [item.source, item.calls]), [['session', 1], ['ask', 1]])
 
     const models = ledger.modelTokenUsage(0, at)
@@ -262,8 +289,14 @@ test('ledger keeps TTL write split, reasoning and side-task source through summa
     assert.equal(kimi?.cacheWrite5mTokens, 200)
     assert.equal(kimi?.cacheWrite1hTokens, 300)
     assert.equal(kimi?.reasoningTokens, 4)
+    assert.ok(kimi && Math.abs(kimi.hitRate - 900 / 1500) < 1e-12, 'row carries cache hit rate')
+    assert.equal(typeof kimi?.estimatedSavings, 'number', 'row carries estimated savings')
+    assert.equal(typeof kimi?.costSplit.cacheWrite, 'number', 'row carries cost split')
     assert.equal(models.totals.cacheWrite5mTokens, 200)
     assert.equal(models.totals.cacheWrite1hTokens, 300)
+    assert.ok(Math.abs(models.totals.hitRate - 900 / 1700) < 1e-12)
+    assert.equal(typeof models.totals.estimatedSavings, 'number')
+    assert.equal(typeof models.totals.costSplit.cacheRead, 'number')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
