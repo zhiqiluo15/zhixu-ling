@@ -179,7 +179,7 @@ test('D52/D53 能力卡「在智者中讨论」只填入元上下文草稿（不
     await waitFor(() => byId(window, 'pane-sage').hidden === false, 'switched to sage pane')
     const sageInput = byId<HTMLTextAreaElement>(window, 'sage-input')
     await waitFor(
-      () => /【能力上下文】智觉 · 视频生产（mcp:zhijue）/.test(sageInput.value)
+      () => /【能力上下文】智觉（mcp:zhijue）/.test(sageInput.value)
         && /zhijue_validate/.test(sageInput.value)
         && /我的目标：\s*$/.test(sageInput.value),
       'metadata draft placed in sage input with trailing goal slot',

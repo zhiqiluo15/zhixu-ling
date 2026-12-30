@@ -104,7 +104,9 @@ export interface McpServerCatalogMeta {
 
 export const MCP_SERVER_CATALOG: Readonly<Record<string, McpServerCatalogMeta>> = {
   zhijue: {
-    displayName: '智觉 · 视频生产',
+    // D59：展示名只用「智觉」。豆包技能矩阵接入后能力覆盖图/视频/声音，
+    // 不再用「视频生产」窄标签；定位由 tagline「视听内容生产层」与 VISION 承担。
+    displayName: '智觉',
     glyph: '觉',
     tagline: '视听内容生产层（L0–L5）：中立工程契约描述脚本/旁白/画面/字幕，经确定性时间轴、配音字幕与质量门生产讲解视频及信息视觉；通过 MCP 暴露契约、校验、预览、渲染、作业与豆包云端 AI 生图原语。',
     tools: ['zhijue_guide', 'zhijue_validate', 'zhijue_preview', 'zhijue_render', 'zhijue_job', 'zhijue_image'],

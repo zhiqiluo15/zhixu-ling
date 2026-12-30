@@ -48,7 +48,7 @@ test('MCP 视图：stdio/http 目标映射正确，且 env/headers 的值不下�
   const view = toMcpCapabilityView(stdio, { status: 'unchecked' })
   assert.equal(view.transport, 'stdio')
   assert.match(view.target, /node\.exe.*mcp-server\.mjs/)
-  assert.equal(view.displayName, '智觉 · 视频生产')
+  assert.equal(view.displayName, '智觉')
   assert.equal(view.glyph, '觉')
   assert.deepEqual(view.tools, ['zhijue_guide', 'zhijue_validate', 'zhijue_preview', 'zhijue_render', 'zhijue_job', 'zhijue_image'])
   assert.ok(!JSON.stringify(view).includes('super-secret-value'), 'env 值不得进入前端视图')
@@ -215,7 +215,7 @@ test('buildCapabilityBrief：含 7 能力与智觉工具，按已配置 MCP 名�
   for (const item of BUILTIN_CAPABILITIES) {
     assert.ok(all.includes(`${item.name}（${item.id}）`), `brief 缺少 ${item.id}`)
   }
-  assert.ok(all.includes('智觉 · 视频生产'))
+  assert.ok(all.includes('智觉（mcp:zhijue）'))
   for (const tool of ['zhijue_guide', 'zhijue_validate', 'zhijue_preview', 'zhijue_render', 'zhijue_job', 'zhijue_image']) {
     assert.ok(all.includes(tool), `brief 缺少工具 ${tool}`)
   }
@@ -224,5 +224,5 @@ test('buildCapabilityBrief：含 7 能力与智觉工具，按已配置 MCP 名�
   assert.ok(!onlyBuiltin.includes('MCP 插件'))
   assert.ok(!onlyBuiltin.includes('zhijue_validate'))
   const filtered = buildCapabilityBrief(['other-server'])
-  assert.ok(!filtered.includes('智觉 · 视频生产'))
+  assert.ok(!filtered.includes('智觉（mcp:zhijue）'))
 })

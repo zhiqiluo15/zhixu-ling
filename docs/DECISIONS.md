@@ -586,3 +586,9 @@
 - **D58 路径芯片（D56 遗留补丁，同一交付批次）**：识别器刻意只把「inline code 整体是本地图片路径」的 token 芯片化（真实 agent 产物路径都在反引号内；避免对叙述文本里的盘符/扩展名做高误伤正则），排除 `http(s)://`；芯片保留原始路径于 `data-image-path`，文件名用 `textContent`。点击路径归属判定在前端 `openImagePathChip()`：依赖当前渲染会话 `state.currentId` 与 `currentWorkspace()`，绝对路径按 Windows 大小写不敏感做根前缀相对化后复用 D56 `openPreview`（后端边界/魔数/大小校验不变）；无法归属当前工作区时走新 WS **`localFile.revealImage`** 兜底——服务端重新做严格校验（盘符绝对路径、`extname` 图片白名单拒 `x.png.exe` 双扩展、`statSync` 存在且为文件、≤10MB），通过后只 `revealPathInExplorer`（资源管理器选中），**不回读文件内容、不 Start-Process 关联程序**，把「页面传入任意路径」的能力限制在最低风险的定位动作。
 - **验证**：智觉 `npm test` **71/71**（原 62 + doubao-provider 8 + mcp-server 新增 zhijue_image 缺参用例 1；工具列表契约更新为 6 个排序名）；智灵 typecheck 0、`npm test` **310/310**（D58/D57 均扩展既有 test 函数，未增用例数）、map/decisions/frontend-hygiene 门禁全过。真机证据：D57 适配器的真实豆包端到端由 CLI/MCP 手动集成验收（见交付汇报与 Obsidian ⑲），D58 由 jsdom 点击链路 + 真机浏览器验收。
 - **后续（未做）**：视频 `seedance-25`/音乐 `seed-music-doubao` 适配器与 `zhijue_video`/`zhijue_music` 工具；`scene.asset/background/music` 契约字段让 AI 素材进入 project 时间轴与 REV 归档；助手回复裸路径在非 code 文本中的识别（当前覆盖 code 形态）；D54 通用 MCP 工具审批/额度确认/参数表单（`zhijue_image` 经智灵会话调用时的产品化触发边界）。
+
+### D59 命名收敛：智觉展示名去掉「视频生产」后缀（2026-12-30，用户指令）
+
+- **决定**：`MCP_SERVER_CATALOG.zhijue.displayName` 固定为 `智觉`（原为 `智觉 · 视频生产`）；对外门面首句的「AI 视频生产层」改为「AI 视听内容生产层」（智灵快照 README 与智觉开源模板同步）。
+- **理由（用户原话）**：「这个视频生产去掉」「就是已经全能了，视频生产就多余写出来了」。D57 后豆包技能矩阵（生图/视频/音乐/后期）+ 自研确定性视频流水线已构成覆盖视觉听觉的完整能力，展示名再窄化为「视频生产」既多余又与「全能视听层」的产品定义冲突。定位信息不丢失：卡片 tagline、`zhijue_guide` 说明书、智觉 `docs/VISION.md` §1/§3.2 承担完整边界；displayName 只做短标签。
+- **边界（不做什么）**：不删除任何视频/渲染/配音能力与 `zhijue_render/job` 工具；不改 eval 基线夹具（`a1-unsourced-claims.json` 等历史评测输入里的旧措辞是被测数据）；不改写历史 CHANGELOG/Obsidian 记录；tagline 中「生产讲解视频」等事实描述保留。所有出现点由 catalog 单一数据源驱动（卡片标题、说明书弹窗、sage handoff 种子、brief），web 无硬编码，故无前端逻辑改动。
