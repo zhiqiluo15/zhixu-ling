@@ -60,6 +60,7 @@ import {
 } from './knowledge-health.ts'
 import { buildCapabilitiesStatus, scanSkillCatalog, BUILTIN_CAPABILITIES, MCP_SERVER_CATALOG, type McpProbeState } from './capabilities.ts'
 import { probeMcpServer, callMcpReadOnlyTool, toProductGuideText } from './mcp-probe.ts'
+import { SpeechService, maxSpeechSecondsForPayload } from './speech.ts'
 
 export interface GatewayDeps {
   pickDirectory?: (initialPath?: string) => Promise<string | null>
@@ -90,6 +91,8 @@ export interface GatewayDeps {
   requestGatewayRestart?: (info: { exitCode: number; reason: string }) => void | Promise<void>
   /** 已加载的特性扩展（必传，由入口 `await loadFeatures()` 提供；无特性时传空数组；测试可注入）。 */
   features: readonly LingFeature[]
+  /** D62 本地语音转写服务；测试可注入带假识别器的实例（不触本机模型/原生模块）。 */
+  speech?: SpeechService
   /** 透传给特性扩展的依赖袋（如 fetchAmap / detectLocation 测试探针）。 */
   [key: string]: unknown
 }
@@ -175,6 +178,10 @@ export async function createGateway(
   const features = deps.features
   const pickDirectory = deps.pickDirectory ?? pickDirectoryNative
   const openExternal = deps.openExternal ?? ((url: string) => openExternalNative(url, [], features))
+  const speech = deps.speech ?? new SpeechService({
+    modelDir: config.speechModelDir,
+    maxAudioSeconds: maxSpeechSecondsForPayload(config.maxWsPayloadBytes),
+  })
 
   const getBalances =
     deps.fetchBalances ??
@@ -701,6 +708,17 @@ export async function createGateway(
         }
         case 'exportDir.open': {
           sendTo(client, { type: 'result', reqId, ok: true, data: sessions.openExportDir() })
+          return
+        }
+        case 'speech.status': {
+          sendTo(client, { type: 'result', reqId, ok: true, data: speech.status() })
+          return
+        }
+        case 'speech.transcribe': {
+          if (typeof msg.audioBase64 !== 'string' || !msg.audioBase64) {
+            throw new ShellError('bad_request', '缺少音频数据')
+          }
+          sendTo(client, { type: 'result', reqId, ok: true, data: await speech.transcribeWavBase64(msg.audioBase64) })
           return
         }
         case 'knowledge.status': {

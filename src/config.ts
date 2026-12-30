@@ -9,6 +9,7 @@ import { loadPricingConfig, type PricingTable } from './usage.ts'
 import { APP_ROOT } from './version.ts'
 import { DEFAULT_EMBEDDING_MODEL, DEFAULT_OLLAMA_BASE_URL } from './embeddings.ts'
 import { normalizeMcpServers, type McpServerDeclaration } from './mcp.ts'
+import { resolveSpeechModelDir } from './speech.ts'
 
 /** 知识库辅助生成（沉淀/知识库问答）默认的本机 Ollama 模型 tag；与语义向量层共用同一个 Ollama 地址。 */
 export const DEFAULT_KNOWLEDGE_LOCAL_MODEL = 'qwen3.5:4b'
@@ -172,6 +173,8 @@ export interface GatewayConfig {
   upstreamEnv?: Record<string, string>
   /** 透传给 ACP session/new|resume 的通用 MCP Server 声明（默认 []；校验/归一化见 src/mcp.ts）。 */
   mcpServers: McpServerDeclaration[]
+  /** 本地语音识别模型目录（config.json 的 speechModelDir；相对路径相对配置目录，默认 <configDir>/models/asr/<SenseVoice 模型名>）。 */
+  speechModelDir: string
 }
 
 interface RawConfigFile {
@@ -207,6 +210,7 @@ interface RawConfigFile {
   maxWsPayloadBytes?: number
   maxEventsInMemory?: number
   mcpServers?: unknown
+  speechModelDir?: string
 }
 
 const CONFIG_KEYS = new Set([
@@ -215,7 +219,7 @@ const CONFIG_KEYS = new Set([
   'promptTimeoutMs', 'requestTimeoutMs', 'maxWsPayloadBytes', 'maxEventsInMemory',
   'knowledgeVaultDir', 'knowledgeEmbeddings', 'knowledgeAutoDistill', 'knowledgeAskIncludeDistilled',
   'knowledgeLocalGeneration', 'knowledgeLocalModel',
-  'mcpServers',
+  'mcpServers', 'speechModelDir',
 ])
 
 function failConfig(key: string, expected: string, value: unknown): never {
@@ -269,7 +273,7 @@ function validateRawConfig(file: RawConfigFile, path: string, features: readonly
       }
     }
   }
-  for (const key of ['dshHome', 'dataDir', 'credentialsPath', 'dotenvPath', 'pricingPath', 'userPromptFile', 'orgPolicyFile', 'knowledgeVaultDir'] as const) {
+  for (const key of ['dshHome', 'dataDir', 'credentialsPath', 'dotenvPath', 'pricingPath', 'userPromptFile', 'orgPolicyFile', 'knowledgeVaultDir', 'speechModelDir'] as const) {
     if (f[key] !== undefined && (typeof f[key] !== 'string' || !f[key].trim())) failConfig(key, 'non-empty string', f[key])
   }
   if (f.knowledgeEmbeddings !== undefined) {
@@ -565,6 +569,7 @@ export function loadConfig(
     ),
     upstreamEnv: overrides.upstreamEnv,
     mcpServers,
+    speechModelDir: resolveSpeechModelDir(configDir, overrides.speechModelDir ?? file.speechModelDir),
   }
 }
 

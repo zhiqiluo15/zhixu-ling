@@ -120,7 +120,16 @@ const ROOT_FILES = [
   'NOTICE.md',
   'PRIVACY.md',
 ]
-const DIRS = ['src', 'web', 'docs', 'scripts', join('desktop', 'src-tauri', 'icons'), join('node_modules', 'ws')]
+const DIRS = [
+  'src',
+  'web',
+  'docs',
+  'scripts',
+  join('desktop', 'src-tauri', 'icons'),
+  join('node_modules', 'ws'),
+  join('node_modules', 'sherpa-onnx-node'),
+  join('node_modules', 'sherpa-onnx-win-x64'),
+]
 
 for (const rel of ROOT_FILES) if (!existsSync(join(root, rel))) fail(`仓库缺少 ${rel}`)
 for (const rel of DIRS) if (!existsSync(join(root, rel))) fail(`仓库缺少目录 ${rel}`)

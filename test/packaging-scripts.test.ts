@@ -236,6 +236,10 @@ function createStageFixture(root: string): { tarPath: string; nodeDist: string; 
   writeFileSync(join(root, 'desktop', 'src-tauri', 'icons', 'icon.ico'), 'ico')
   mkdirSync(join(root, 'node_modules', 'ws'), { recursive: true })
   writeFileSync(join(root, 'node_modules', 'ws', 'index.js'), 'export {}\n')
+  mkdirSync(join(root, 'node_modules', 'sherpa-onnx-node'), { recursive: true })
+  writeFileSync(join(root, 'node_modules', 'sherpa-onnx-node', 'index.js'), 'module.exports = {}\n')
+  mkdirSync(join(root, 'node_modules', 'sherpa-onnx-win-x64'), { recursive: true })
+  writeFileSync(join(root, 'node_modules', 'sherpa-onnx-win-x64', 'index.js'), 'module.exports = {}\n')
 
   for (const rel of ['package.json', 'package-lock.json', 'pricing.json', 'config.example.json', 'README.md', 'CHANGELOG.md', 'LICENSE', 'NOTICE.md', 'PRIVACY.md']) {
     writeFileSync(join(root, rel), rel === 'package.json' ? '{"version":"7.7.7"}\n' : `${rel}\n`)

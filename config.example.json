@@ -19,6 +19,7 @@
   "permissionMode": "workspace-write",
   "rawLog": "off",
   "mcpServers": [],
+  "speechModelDir": "models/asr/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17",
   "identity": true,
   "location": false,
   "locationContext": false,
@@ -31,5 +32,5 @@
   "approvalTimeoutMs": 60000,
   "idleTimeoutMs": 600000,
   "promptTimeoutMs": 900000,
-  "maxWsPayloadBytes": 1048576
+  "maxWsPayloadBytes": 4194304
 }

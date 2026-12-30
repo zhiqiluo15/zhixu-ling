@@ -123,6 +123,8 @@ export type ClientMessage =
   | { type: 'capabilities.probe'; reqId?: string; workspace?: string }
   | { type: 'capabilities.toolContract'; reqId?: string; server?: string; tool: string }
   | { type: 'capabilities.toolGuide'; reqId?: string; server: string }
+  | { type: 'speech.status'; reqId?: string }
+  | { type: 'speech.transcribe'; reqId?: string; audioBase64: string }
   | {
       type: 'knowledge.configure'
       reqId?: string

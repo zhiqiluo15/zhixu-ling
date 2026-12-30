@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { JSDOM } from 'jsdom'
 import WebSocket from 'ws'
 import { beijingDate } from '../src/usage.ts'
+import { SpeechService, type OfflineRecognizerLike } from '../src/speech.ts'
 import { startGateway, TestClient, fakeMcpServerDeclaration, ONE_PIXEL_PNG_BASE64, type TestEnv } from './helpers.ts'
 
 function fetchPage(port: number): Promise<string> {
@@ -58,7 +60,10 @@ async function waitFor<T>(
   throw new Error(`timeout waiting for ${label}${lastError ? `: ${String(lastError)}` : ''}`)
 }
 
-async function openPage(env: TestEnv): Promise<{ dom: JSDOM; window: JSDOM['window']; close: () => void }> {
+async function openPage(
+  env: TestEnv,
+  configure?: (window: JSDOM['window']) => void,
+): Promise<{ dom: JSDOM; window: JSDOM['window']; close: () => void }> {
   const base = `http://127.0.0.1:${env.gateway.port}`
   const html = await fetchPage(env.gateway.port)
   const dom = new JSDOM(html, {
@@ -78,6 +83,7 @@ async function openPage(env: TestEnv): Promise<{ dom: JSDOM; window: JSDOM['wind
         const target = typeof input === 'string' ? new URL(input, base) : input
         return fetch(target, init)
       }) as typeof window.fetch
+      configure?.(window)
     },
   })
   return { dom, window: dom.window, close: () => dom.window.close() }
@@ -1991,6 +1997,113 @@ test('能力中心标签：渲染 7 个内置包与 MCP 状态；D53 起为无�
       () => /【能力上下文】联网查阅（web）[\s\S]*可用工具：web_fetch/.test(byId<HTMLTextAreaElement>(window, 'prompt-input').value),
       'fallback metadata draft fills composer without scenario script',
     )
+  } finally {
+    page.close()
+    await env.cleanup()
+  }
+})
+
+test('语音输入：麦克风录制 16k WAV 经 speech.transcribe 写入草稿，不自动发送并释放麦克风', async () => {
+  const modelDir = mkdtempSync(join(tmpdir(), 'zhixu-ling-web-speech-'))
+  writeFileSync(join(modelDir, 'model.int8.onnx'), 'dummy')
+  writeFileSync(join(modelDir, 'tokens.txt'), 'dummy')
+  let loads = 0
+  const speech = new SpeechService({
+    modelDir,
+    maxAudioSeconds: 10,
+    loadRecognizer: async (): Promise<OfflineRecognizerLike> => {
+      loads++
+      return {
+        createStream: () => ({ acceptWaveform() {} }),
+        decodeAsync: async () => ({ text: '语音输入测试。' }),
+      }
+    },
+  })
+  const env = await startGateway({ maxWsPayloadBytes: 512 * 1024 }, { speech })
+  const page = await openPage(env, window => {
+    const tracks = { stopped: 0 }
+    ;(window as unknown as { __fakeTracks: typeof tracks }).__fakeTracks = tracks
+    Object.defineProperty(window.navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: async () => ({ getTracks: () => [{ stop: () => { tracks.stopped++ } }] }),
+      },
+    })
+    class FakeAudioContext {
+      sampleRate: number
+      state = 'running'
+      destination = {}
+      constructor(options?: { sampleRate?: number }) {
+        this.sampleRate = options?.sampleRate ?? 16000
+      }
+      createMediaStreamSource() {
+        return { connect() {}, disconnect() {} }
+      }
+      createScriptProcessor() {
+        const processor = {
+          onaudioprocess: null as ((ev: { inputBuffer: { getChannelData: (i: number) => Float32Array } }) => void) | null,
+          connect() {},
+          disconnect() {},
+        }
+        ;(window as unknown as { __fakeProcessor?: typeof processor }).__fakeProcessor = processor
+        return processor
+      }
+      createGain() {
+        return { gain: { value: 1 }, connect() {}, disconnect() {} }
+      }
+      async resume() {}
+      async close() {}
+    }
+    ;(window as unknown as { AudioContext: typeof FakeAudioContext }).AudioContext = FakeAudioContext
+  })
+  try {
+    const window = page.window
+    await waitFor(() => window.document.getElementById('mic-btn'), 'mic button rendered')
+    await waitFor(() => byId(window, 'conn-dot').classList.contains('online'), 'gateway connected')
+    byId<HTMLTextAreaElement>(window, 'prompt-input').value = '已有草稿'
+    byId<HTMLButtonElement>(window, 'mic-btn').click()
+    await waitFor(() => byId(window, 'mic-btn').classList.contains('recording'), 'mic enters recording state')
+    const fakeProcessor = (window as unknown as {
+      __fakeProcessor?: { onaudioprocess: ((ev: { inputBuffer: { getChannelData: (i: number) => Float32Array } }) => void) | null }
+    }).__fakeProcessor
+    assert.ok(fakeProcessor?.onaudioprocess, 'audio processor captures samples')
+    fakeProcessor.onaudioprocess({
+      inputBuffer: { getChannelData: () => new Float32Array(4096).fill(0.1) },
+    })
+    assert.equal(byId<HTMLElement>(window, 'mic-timer').hidden, false, 'recording timer is visible')
+    byId<HTMLButtonElement>(window, 'mic-btn').click()
+    await waitFor(
+      () => byId<HTMLTextAreaElement>(window, 'prompt-input').value === '已有草稿语音输入测试。',
+      'transcript appended to composer draft',
+    )
+    assert.equal(loads, 1, 'recognizer loaded once')
+    assert.equal(
+      (window as unknown as { __fakeTracks: { stopped: number } }).__fakeTracks.stopped,
+      1,
+      'microphone track released after stop',
+    )
+    assert.equal(byId(window, 'mic-btn').classList.contains('recording'), false)
+    assert.equal(byId<HTMLElement>(window, 'mic-timer').hidden, true)
+  } finally {
+    page.close()
+    await env.cleanup()
+    rmSync(modelDir, { recursive: true, force: true })
+  }
+})
+
+test('语音输入：本地模型缺失时点击麦克风提示原因且不进入录制', async () => {
+  const env = await startGateway(
+    { maxWsPayloadBytes: 512 * 1024 },
+    { speech: new SpeechService({ modelDir: join(tmpdir(), 'zhixu-ling-web-speech-absent'), maxAudioSeconds: 10 }) },
+  )
+  const page = await openPage(env)
+  try {
+    const window = page.window
+    await waitFor(() => window.document.getElementById('mic-btn'), 'mic button rendered')
+    await waitFor(() => byId(window, 'conn-dot').classList.contains('online'), 'gateway connected')
+    byId<HTMLButtonElement>(window, 'mic-btn').click()
+    await waitFor(() => /语音模型/.test(byId(window, 'toast').textContent || ''), 'toast explains missing model')
+    assert.equal(byId(window, 'mic-btn').classList.contains('recording'), false)
   } finally {
     page.close()
     await env.cleanup()

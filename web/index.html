@@ -590,6 +590,25 @@
   }
   #send-btn svg { width: 16px; height: 16px; }
   #send-btn:disabled { opacity: 0.4; cursor: default; box-shadow: none; }
+  #mic-btn {
+    width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 1px solid var(--hairline-strong);
+    background: var(--control-bg); color: var(--muted); cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+    transition: background .15s, color .15s, border-color .15s;
+  }
+  #mic-btn svg { width: 17px; height: 17px; }
+  #mic-btn:hover { color: var(--ink); border-color: var(--ink); }
+  #mic-btn #mic-stop-icon { display: none; }
+  #mic-btn.recording { background: var(--danger); border-color: var(--danger); color: #fff; animation: mic-pulse 1.3s ease-in-out infinite; }
+  #mic-btn.recording #mic-icon { display: none; }
+  #mic-btn.recording #mic-stop-icon { display: inline-block; }
+  #mic-btn.busy { opacity: 0.55; cursor: default; }
+  #mic-btn:disabled { cursor: default; }
+  @keyframes mic-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(192, 57, 43, 0.35); } 50% { box-shadow: 0 0 0 5px rgba(192, 57, 43, 0); } }
+  #mic-timer { align-self: center; flex: 0 0 auto; padding: 0 2px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
+  #mic-timer.recording { color: var(--danger); }
+  #mic-timer[hidden] { display: none; }
+  @media (prefers-reduced-motion: reduce) { #mic-btn.recording { animation: none; } }
   .modal-layer {
     position: fixed; inset: 0; background: rgba(0, 0, 0, 0.28);
     backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
@@ -1177,6 +1196,8 @@
       <div id="attachments" hidden></div>
       <button id="continue-btn" class="ghost continue-task-btn" type="button" hidden title="把刚才取消、出错或被重启打断的任务继续下去">继续上次任务</button>
       <textarea id="prompt-input" rows="3" placeholder="输入消息，回车发送，Shift+回车换行（可直接粘贴图片）"></textarea>
+      <span id="mic-timer" hidden></span>
+      <button id="mic-btn" type="button" title="语音输入" aria-label="语音输入"><svg id="mic-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><path d="M12 18v4"/><path d="M8 22h8"/></svg><svg id="mic-stop-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg></button>
       <button id="send-btn" type="button" title="发送（回车）" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg></button>
     </footer>
   </main>
@@ -2548,6 +2569,8 @@
       refreshCredentialStatus(true);
       lastHello = msg;
       emitHello(msg);
+      speechUi.status = null;
+      void refreshSpeechStatus(true);
       reportTheme(document.documentElement.dataset.theme === 'cool' ? 'cool' : 'warm');
       if (!state.balanceTimer) {
         state.balanceTimer = setInterval(() => {
@@ -5161,6 +5184,275 @@
     }
   }
 
+  // ---------- D62 语音输入：本地采集 16k 单声道 WAV → 网关转写 → 写入草稿（不自动发送） ----------
+
+  const speechUi = {
+    status: null,
+    phase: 'idle',
+    stream: null,
+    ctx: null,
+    source: null,
+    processor: null,
+    gain: null,
+    chunks: [],
+    sampleRate: 16000,
+    startedAt: 0,
+    tickTimer: null,
+    limitTimer: null,
+  };
+
+  function speechMaxSeconds() {
+    const limit = speechUi.status && Number.isFinite(speechUi.status.maxAudioSeconds)
+      ? speechUi.status.maxAudioSeconds
+      : 60;
+    return Math.max(1, Math.min(60, limit));
+  }
+
+  function formatMicElapsed(ms) {
+    const total = Math.max(0, Math.floor(ms / 1000));
+    return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
+  }
+
+  function renderMicButton() {
+    const btn = $('mic-btn');
+    const timer = $('mic-timer');
+    if (!btn || !timer) return;
+    btn.classList.toggle('recording', speechUi.phase === 'recording');
+    btn.classList.toggle('busy', speechUi.phase === 'transcribing');
+    btn.disabled = speechUi.phase === 'transcribing';
+    if (speechUi.phase === 'recording') {
+      btn.title = '停止录音并转写';
+      timer.hidden = false;
+      timer.classList.add('recording');
+      timer.textContent = formatMicElapsed(Date.now() - speechUi.startedAt);
+      return;
+    }
+    timer.classList.remove('recording');
+    if (speechUi.phase === 'transcribing') {
+      btn.title = '正在识别…';
+      timer.hidden = false;
+      timer.textContent = '识别中…';
+      return;
+    }
+    btn.title = (speechUi.status && !speechUi.status.available && speechUi.status.reason) || '语音输入';
+    timer.hidden = true;
+    timer.textContent = '';
+  }
+
+  async function refreshSpeechStatus(force = false) {
+    if (speechUi.status && !force) return speechUi.status;
+    try {
+      speechUi.status = await request('speech.status');
+    } catch {
+      speechUi.status = null;
+    }
+    renderMicButton();
+    return speechUi.status;
+  }
+
+  /** 合并录制片段并降到 16k 采样率（倍数用均值抽取防混叠，其余线性插值）。 */
+  function downmixSpeechChunks(chunks, inputRate, targetRate) {
+    let total = 0;
+    for (const chunk of chunks) total += chunk.length;
+    if (!total) return new Float32Array(0);
+    const merged = new Float32Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.length;
+    }
+    if (!inputRate || inputRate === targetRate) return merged;
+    if (inputRate % targetRate === 0) {
+      const factor = inputRate / targetRate;
+      const out = new Float32Array(Math.floor(total / factor));
+      for (let i = 0; i < out.length; i++) {
+        let sum = 0;
+        for (let j = 0; j < factor; j++) sum += merged[i * factor + j];
+        out[i] = sum / factor;
+      }
+      return out;
+    }
+    const ratio = inputRate / targetRate;
+    const outLength = Math.max(1, Math.round(total / ratio));
+    const out = new Float32Array(outLength);
+    for (let i = 0; i < outLength; i++) {
+      const pos = i * ratio;
+      const left = Math.min(Math.floor(pos), total - 1);
+      const right = Math.min(left + 1, total - 1);
+      const frac = pos - left;
+      out[i] = merged[left] * (1 - frac) + merged[right] * frac;
+    }
+    return out;
+  }
+
+  function encodeWavBase64(samples, sampleRate) {
+    const dataSize = samples.length * 2;
+    const view = new DataView(new ArrayBuffer(44 + dataSize));
+    const writeAscii = (offset, text) => {
+      for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i));
+    };
+    writeAscii(0, 'RIFF');
+    view.setUint32(4, 36 + dataSize, true);
+    writeAscii(8, 'WAVE');
+    writeAscii(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeAscii(36, 'data');
+    view.setUint32(40, dataSize, true);
+    for (let i = 0; i < samples.length; i++) {
+      const clamped = Math.max(-1, Math.min(1, samples[i]));
+      view.setInt16(44 + i * 2, Math.round(clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff), true);
+    }
+    const bytes = new Uint8Array(view.buffer);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 0x2000) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x2000));
+    }
+    return btoa(binary);
+  }
+
+  function releaseSpeechCapture() {
+    const { stream, ctx, source, processor, gain } = speechUi;
+    if (processor) {
+      try { processor.onaudioprocess = null; } catch {}
+      try { processor.disconnect(); } catch {}
+    }
+    if (source) { try { source.disconnect(); } catch {} }
+    if (gain) { try { gain.disconnect(); } catch {} }
+    if (ctx && typeof ctx.close === 'function') {
+      try { ctx.close(); } catch {}
+    }
+    if (stream && typeof stream.getTracks === 'function') {
+      for (const track of stream.getTracks()) {
+        try { track.stop(); } catch {}
+      }
+    }
+    speechUi.stream = null;
+    speechUi.ctx = null;
+    speechUi.source = null;
+    speechUi.processor = null;
+    speechUi.gain = null;
+  }
+
+  function clearSpeechTimers() {
+    if (speechUi.tickTimer) clearInterval(speechUi.tickTimer);
+    if (speechUi.limitTimer) clearTimeout(speechUi.limitTimer);
+    speechUi.tickTimer = null;
+    speechUi.limitTimer = null;
+  }
+
+  async function startMicRecording() {
+    if (speechUi.phase !== 'idle') return;
+    const status = await refreshSpeechStatus();
+    if (!status || !status.available) {
+      toast((status && status.reason) || '语音输入不可用：请检查本地语音模型与网关连接');
+      return;
+    }
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      toast('当前环境不支持麦克风录音');
+      return;
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    } catch {
+      toast('无法使用麦克风：请在系统与应用中允许麦克风权限');
+      return;
+    }
+    let ctx = null;
+    try {
+      const AudioCtor = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtor) throw new Error('当前环境不支持音频采集');
+      try {
+        ctx = new AudioCtor({ sampleRate: 16000 });
+      } catch {
+        ctx = new AudioCtor();
+      }
+      if (typeof ctx.createScriptProcessor !== 'function') throw new Error('当前环境不支持音频采集');
+      const source = ctx.createMediaStreamSource(stream);
+      const processor = ctx.createScriptProcessor(4096, 1, 1);
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      speechUi.stream = stream;
+      speechUi.ctx = ctx;
+      speechUi.source = source;
+      speechUi.processor = processor;
+      speechUi.gain = gain;
+      speechUi.sampleRate = ctx.sampleRate || 16000;
+      speechUi.chunks = [];
+      processor.onaudioprocess = ev => {
+        if (speechUi.phase !== 'recording') return;
+        const channel = ev.inputBuffer.getChannelData(0);
+        speechUi.chunks.push(new Float32Array(channel));
+      };
+      source.connect(processor);
+      processor.connect(gain);
+      gain.connect(ctx.destination);
+      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+        try { await ctx.resume(); } catch {}
+      }
+    } catch (error) {
+      releaseSpeechCapture();
+      for (const track of (stream && typeof stream.getTracks === 'function' ? stream.getTracks() : [])) {
+        try { track.stop(); } catch {}
+      }
+      toast(error && error.message ? error.message : '无法启动录音');
+      return;
+    }
+    speechUi.phase = 'recording';
+    speechUi.startedAt = Date.now();
+    renderMicButton();
+    speechUi.tickTimer = setInterval(() => {
+      if (speechUi.phase !== 'recording') return;
+      const timer = $('mic-timer');
+      if (timer) timer.textContent = formatMicElapsed(Date.now() - speechUi.startedAt);
+    }, 250);
+    speechUi.limitTimer = setTimeout(() => {
+      if (speechUi.phase === 'recording') void stopMicRecording();
+    }, speechMaxSeconds() * 1000);
+  }
+
+  async function stopMicRecording() {
+    if (speechUi.phase !== 'recording') return;
+    const { chunks, sampleRate } = speechUi;
+    clearSpeechTimers();
+    releaseSpeechCapture();
+    speechUi.chunks = [];
+    speechUi.phase = 'transcribing';
+    renderMicButton();
+    try {
+      const samples = downmixSpeechChunks(chunks, sampleRate, 16000);
+      if (samples.length < 3200) {
+        toast('录音太短');
+        return;
+      }
+      const result = await request('speech.transcribe', { audioBase64: encodeWavBase64(samples, 16000) });
+      const text = String(result && result.text ? result.text : '').trim();
+      if (!text) {
+        toast('没有识别到语音内容');
+        return;
+      }
+      const input = $('prompt-input');
+      const existing = input.value;
+      const sep = existing && /[A-Za-z0-9]$/.test(existing) && /^[A-Za-z0-9]/.test(text) ? ' ' : '';
+      input.value = existing + sep + text;
+      try {
+        input.focus();
+        input.selectionStart = input.selectionEnd = input.value.length;
+      } catch {}
+    } catch (error) {
+      toast(error && error.message ? error.message : '语音识别失败');
+    } finally {
+      speechUi.phase = 'idle';
+      renderMicButton();
+    }
+  }
+
   async function cancelTurn() {
     if (!state.current) return;
     try {
@@ -6271,6 +6563,10 @@
     else transcript.scrollTop = transcript.scrollHeight;
   });
   $('send-btn').addEventListener('click', sendPrompt);
+  $('mic-btn').addEventListener('click', () => {
+    if (speechUi.phase === 'recording') void stopMicRecording();
+    else if (speechUi.phase === 'idle') void startMicRecording();
+  });
   $('prompt-input').addEventListener('keydown', ev => {
     if (ev.key !== 'Enter') return;
     if (ev.isComposing || ev.keyCode === 229) return;

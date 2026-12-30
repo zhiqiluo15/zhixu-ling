@@ -1,5 +1,5 @@
 ﻿# 开发期增量同步：把仓库当前运行文件同步到已安装的目录，免去完整打包。
-# 不改版本号、不复制 dsh-tools/runtime/node/node_modules、不生成 zip/校验文件。
+# 不改版本号、不复制 dsh-tools/runtime/node/runtime-node_modules、不生成 zip/校验文件（D62 起额外镜像语音依赖 sherpa-onnx-node / sherpa-onnx-win-x64 到应用 node_modules）。
 # 用法：powershell -NoProfile -ExecutionPolicy Bypass -File scripts\sync-installed.ps1 [-NoBuild] [-Restart] [-InstallDir <dir>]
 param(
     [string]$InstallDir = '',
@@ -150,6 +150,15 @@ if ($GatewayOnly) {
         & robocopy $src $dst /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:1 | Out-Null
         if ($LASTEXITCODE -ge 8) { throw "复制 $dir 失败（robocopy 退出码 $LASTEXITCODE）" }
     }
+    foreach ($pkg in @('sherpa-onnx-node', 'sherpa-onnx-win-x64')) {
+        $src = Join-Path $repo "node_modules\$pkg"
+        if (-not (Test-Path -LiteralPath $src)) { continue }
+        $dst = Join-Path $InstallDir "node_modules\$pkg"
+        $parent = Split-Path -Parent $dst
+        if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Force $parent | Out-Null }
+        & robocopy $src $dst /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:1 | Out-Null
+        if ($LASTEXITCODE -ge 8) { throw "复制 node_modules\$pkg 失败（robocopy 退出码 $LASTEXITCODE）" }
+    }
 
     $manifestScript = Join-Path $repo 'scripts\install-manifest.mjs'
     & node $manifestScript build $InstallDir | Out-Host
@@ -295,6 +304,15 @@ foreach ($dir in @('src', 'web', 'docs', 'scripts')) {
     & robocopy $src $dst /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:1 | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "复制 $dir 失败（robocopy 退出码 $LASTEXITCODE）" }
 }
+foreach ($pkg in @('sherpa-onnx-node', 'sherpa-onnx-win-x64')) {
+    $src = Join-Path $repo "node_modules\$pkg"
+    if (-not (Test-Path -LiteralPath $src)) { continue }
+    $dst = Join-Path $InstallDir "node_modules\$pkg"
+    $parent = Split-Path -Parent $dst
+    if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Force $parent | Out-Null }
+    & robocopy $src $dst /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:1 | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "复制 node_modules\$pkg 失败（robocopy 退出码 $LASTEXITCODE）" }
+}
 
 $manifestScript = Join-Path $repo 'scripts\install-manifest.mjs'
 if (Test-Path -LiteralPath $manifestScript) {
@@ -304,7 +322,7 @@ if (Test-Path -LiteralPath $manifestScript) {
 
 $version = (Get-Content -LiteralPath (Join-Path $InstallDir 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
 Write-Host "[sync] 已同步仓库运行文件到 $InstallDir（版本 $version）"
-Write-Host '[sync] 未改动 dsh-tools / runtime / node_modules / 版本号 / zip；已重建 install-manifest.json'
+Write-Host '[sync] 未改动 dsh-tools / runtime / runtime-node_modules / 版本号 / zip（已镜像语音依赖）；已重建 install-manifest.json'
 
 if ($wasRunning) {
     # 用临时计划任务以交互用户启动，避免从自动化进程树拉起后被回收。
