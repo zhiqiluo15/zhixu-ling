@@ -1153,6 +1153,13 @@ export async function createGateway(
           sendTo(client, { type: 'result', reqId, ok: true, data: usage.modelTokenUsage(days) })
           return
         }
+        case 'usage.cacheDiagnostics': {
+          const days = typeof msg.days === 'number' && Number.isFinite(msg.days)
+            ? Math.max(0, Math.min(3650, Math.trunc(msg.days)))
+            : 0
+          sendTo(client, { type: 'result', reqId, ok: true, data: usage.cacheDiagnostics(days) })
+          return
+        }
         case 'usage.session': {
           if (typeof msg.sessionId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(msg.sessionId)) {
             throw new ShellError('bad_request', 'invalid session id')

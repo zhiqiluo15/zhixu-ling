@@ -76,6 +76,7 @@ export type ClientMessage =
   | { type: 'usage.today'; reqId?: string }
   | { type: 'usage.session'; reqId?: string; sessionId: string }
   | { type: 'usage.models'; reqId?: string; days?: number }
+  | { type: 'usage.cacheDiagnostics'; reqId?: string; days?: number }
   | { type: 'workspace.tree'; reqId?: string; sessionId: string; path?: string }
   | { type: 'workspace.read'; reqId?: string; sessionId: string; path: string; full?: boolean }
   | {

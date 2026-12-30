@@ -1487,6 +1487,22 @@
     return lines.join('\n');
   }
 
+  /** 把未命中尖峰诊断拼成 tooltip 追加行；无诊断或无尖峰时返回空串（不占常驻版面）。 */
+  function cacheDiagnosticsText(diag) {
+    if (!diag || !Array.isArray(diag.spikes) || diag.spikes.length === 0) return '';
+    const lines = ['', '未命中尖峰（未命中 token ≥ 中位数 ' + (diag.spikeTokenMultiple || 3) + ' 倍的调用）：'];
+    for (const s of diag.spikes) {
+      const money = s.cost > 0 ? ' ≈ ¥' + formatCost(s.cost) : '';
+      lines.push('· ' + s.date + ' ' + s.model + '：未命中 ' + formatTokens(s.inputTokens)
+        + ' / 缓存读 ' + formatTokens(s.cacheReadTokens) + money
+        + (s.cause ? '（' + s.cause + '）' : ''));
+    }
+    if (diag.spikeCount > diag.spikes.length) {
+      lines.push('…其余 ' + (diag.spikeCount - diag.spikes.length) + ' 次未列出');
+    }
+    return '\n' + lines.join('\n');
+  }
+
   /** 今日/会话费用说明里的缓存与来源行（旁路云调用入账后单列，避免看起来漏账）。 */
   function cacheSummaryLine(usage) {
     if (!usage || !usage.calls) return '';
@@ -1782,20 +1798,23 @@
     if (!force && Date.now() - modelUsageReqAt < 8000) return;
     modelUsageReqAt = Date.now();
     try {
-      const data = await request('usage.models', { days: modelUsageDays });
-      renderModelUsage(data);
+      const [data, diag] = await Promise.all([
+        request('usage.models', { days: modelUsageDays }),
+        request('usage.cacheDiagnostics', { days: modelUsageDays }).catch(() => null),
+      ]);
+      renderModelUsage(data, diag);
     } catch {
       // The sidebar keeps its last state; the next telemetry refresh retries.
     }
   }
 
-  function renderModelUsage(data) {
+  function renderModelUsage(data, diag) {
     const list = $('model-usage-list');
     if (!list || !data) return;
     const cacheEl = $('model-usage-cache');
     if (cacheEl) {
       cacheEl.textContent = cacheSummaryText(data.totals);
-      cacheEl.title = cacheSummaryTitle(data.totals);
+      cacheEl.title = cacheSummaryTitle(data.totals) + cacheDiagnosticsText(diag);
     }
     list.replaceChildren();
     const rows = data.rows || [];
@@ -3502,6 +3521,7 @@
     const reasoningOption = cur && cur.configOptions ? cur.configOptions.find(o => o.id === 'reasoning_effort') : null;
     fillSelect($('model-select'), modelOption, !cur || cur.closed);
     fillSelect($('reasoning-select'), reasoningOption, !cur || cur.closed);
+    $('reasoning-select').title = '会话中途切换会使此前上下文缓存整体失效、按新前缀重新计费（首次设置不受影响）';
     const usage = $('usage-badge');
     if (cur && cur.usage && cur.usage.size > 0) {
       const pct = ((cur.usage.used / cur.usage.size) * 100).toFixed(1);
@@ -5152,6 +5172,17 @@
 
   async function setConfig(configId, value) {
     if (!state.current) return;
+    // 会话中途改推理强度会整段击穿前缀缓存（实测同档第2次命中、一改即 miss），
+    // 有历史调用记录时先确认；首次设置或切回原值不拦。
+    if (configId === 'reasoning_effort') {
+      const used = (state.current.events || []).some(entry => entry.event.type === 'telemetry');
+      const option = state.current.configOptions
+        ? state.current.configOptions.find(o => o.id === 'reasoning_effort')
+        : null;
+      if (used && option && option.currentValue !== undefined && String(value) !== String(option.currentValue)) {
+        if (!window.confirm('会话中途切换推理强度会让此前上下文缓存整体失效、按新前缀重新计费。确定切换？')) return;
+      }
+    }
     try {
       const data = await request('session.setConfig', { sessionId: state.current.id, configId, value });
       state.current.configOptions = data.configOptions;

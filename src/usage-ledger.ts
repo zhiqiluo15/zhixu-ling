@@ -5,6 +5,7 @@ import {
   beijingDate,
   cacheSavingsOf,
   costBreakdownOf,
+  inputMissCostOf,
   type PricingTable,
   type UsageCostBreakdown,
   type UsageSample,
@@ -103,6 +104,35 @@ export interface ModelTokenUsage {
     cost: number
   } & UsageCacheMetrics
   rows: ModelTokenRow[]
+}
+
+/** 一次未命中尖峰（token 或金额显著高于本范围基线的调用）。 */
+export interface CacheMissSpike {
+  /** 北京日期（账本文件名）。 */
+  date: string
+  /** 估算的尖峰未命中费用（元）；无计价时为 0。 */
+  cost: number
+  /** 未命中 token 数。 */
+  inputTokens: number
+  /** 本次调用缓存读 token 数（0 表示整段未命中）。 */
+  cacheReadTokens: number
+  /** 本次调用输入侧合计。 */
+  inputSideTokens: number
+  model: string
+  /** 粗略归因线索（见 cacheDiagnostics 口径）；无法判断时为 null。 */
+  cause: string | null
+}
+
+/** 缓存健康度诊断（只读账本推算，不改变遥测协议）。 */
+export interface CacheDiagnostics {
+  /** 尖峰阈值：本范围未命中 token 中位数的该倍数以上视为尖峰。 */
+  spikeTokenMultiple: number
+  /** 超出阈值的前 N 个尖峰（按估算费用降序）。 */
+  spikes: CacheMissSpike[]
+  /** 触发尖峰的调用次数（用于提示“有 N 次未命中偏高”）。 */
+  spikeCount: number
+  /** 未命中 token 中位数（本范围基线）。 */
+  medianInputTokens: number
 }
 
 interface LedgerEntry extends UsageSample {
@@ -554,6 +584,102 @@ export class UsageLedger {
         costSplit: roundSplit(totals.costSplit),
       },
       rows: rowList,
+    }
+  }
+
+  /**
+   * 只读诊断：找出本范围内未命中 token 显著偏高的调用，给出估算费用与粗略归因线索。
+   * 口径：基线 = 全部账本调用未命中 token 的中位数；尖峰 = 未命中 token ≥ 中位数 × SPIKE_MULTIPLE
+   * 且绝对值不小于 MIN_ABSOLUTE（避免低基线下把正常波动误报为尖峰）。
+   * 归因（单线索，按优先级）：整段未命中（cacheRead=0）→“首次/整段缓存未命中”；
+   * 其余 →“部分未命中（前缀漂移/缓存过期/上下文改写）”。不在此处判定模型切换/压缩/能力加载，
+   * 因为账本遥测不含会话级事件，属于 P1 前缀诊断事件的范畴。
+   */
+  cacheDiagnostics(days = 0, now: number = Date.now()): CacheDiagnostics {
+    const SPIKE_MULTIPLE = 3
+    const MIN_ABSOLUTE = 8_000
+    const TOP_N = 5
+
+    const allFiles = existsSync(this.dir)
+      ? readdirSync(this.dir).filter(name => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(name)).sort()
+      : []
+    let files = allFiles
+    if (days > 0) {
+      const earliest = beijingDate(now - (days - 1) * 86_400_000)
+      files = allFiles.filter(name => name.slice(0, 10) >= earliest)
+    }
+
+    interface RawEntry {
+      date: string
+      ts: number
+      model: string
+      inputTokens: number
+      cacheReadTokens: number
+      cacheWriteTokens: number
+    }
+    const entries: RawEntry[] = []
+    const seenKeys = new Set<string>()
+    for (const file of files) {
+      let text = ''
+      try {
+        text = readFileSync(join(this.dir, file), 'utf8')
+      } catch {
+        continue
+      }
+      for (const line of text.split(/\r?\n/)) {
+        if (!line.trim()) continue
+        let entry: LedgerEntry
+        try {
+          entry = JSON.parse(line) as LedgerEntry
+        } catch {
+          continue
+        }
+        if (typeof entry.key === 'string') {
+          if (seenKeys.has(entry.key)) continue
+          seenKeys.add(entry.key)
+        }
+        entries.push({
+          date: file.slice(0, 10),
+          ts: typeof entry.ts === 'number' ? entry.ts : now,
+          model: canonicalModelId(typeof entry.model === 'string' && entry.model.trim() ? entry.model : 'unknown'),
+          inputTokens: entry.inputTokens || 0,
+          cacheReadTokens: entry.cacheReadTokens || 0,
+          cacheWriteTokens: entry.cacheWriteTokens || 0,
+        })
+      }
+    }
+
+    const missTokens = entries.map(e => e.inputTokens).sort((a, b) => a - b)
+    const median = missTokens.length > 0 ? missTokens[Math.floor(missTokens.length / 2)] : 0
+    const threshold = Math.max(median * SPIKE_MULTIPLE, MIN_ABSOLUTE)
+
+    const spikes: CacheMissSpike[] = []
+    for (const e of entries) {
+      if (e.inputTokens < threshold) continue
+      const cost = inputMissCostOf(
+        { model: e.model, inputTokens: e.inputTokens, outputTokens: 0, cacheReadTokens: e.cacheReadTokens, cacheWriteTokens: e.cacheWriteTokens },
+        e.ts,
+        this.pricing,
+      ) ?? 0
+      const cause = e.cacheReadTokens === 0
+        ? '首次/整段缓存未命中（新会话首问或此前缓存完全未复用）'
+        : '部分未命中（前缀漂移/缓存过期/上下文被改写）'
+      spikes.push({
+        date: e.date,
+        cost: Math.round(cost * 10000) / 10000,
+        inputTokens: e.inputTokens,
+        cacheReadTokens: e.cacheReadTokens,
+        inputSideTokens: e.inputTokens + e.cacheReadTokens + e.cacheWriteTokens,
+        model: e.model,
+        cause,
+      })
+    }
+    spikes.sort((a, b) => b.cost - a.cost || b.inputTokens - a.inputTokens)
+    return {
+      spikeTokenMultiple: SPIKE_MULTIPLE,
+      medianInputTokens: median,
+      spikeCount: spikes.length,
+      spikes: spikes.slice(0, TOP_N),
     }
   }
 }

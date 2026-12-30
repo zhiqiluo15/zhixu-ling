@@ -310,6 +310,15 @@ export function cacheSavingsOf(sample: UsageSample, at: number, table: PricingTa
   return baselineInput - (breakdown.inputMiss + breakdown.cacheRead + breakdown.cacheWrite)
 }
 
+/**
+ * 单次调用未命中 token 在本档价目下的费用（元）。未知模型 / 1h 写入缺价目返回 null。
+ * 诊断尖峰时用：把未命中 token 折算成钱，避免用户对着 token 数猜成本。
+ */
+export function inputMissCostOf(sample: UsageSample, at: number, table: PricingTable): number | null {
+  const breakdown = costBreakdownOf(sample, at, table)
+  return breakdown === null ? null : breakdown.inputMiss
+}
+
 function nonNegativeInt(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0
 }
