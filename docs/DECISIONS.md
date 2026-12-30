@@ -602,3 +602,12 @@
 - **前端形态**：路径芯片复用 D58 图片芯片的 `localPathShape` 路径形态校验，新增 `.md-media-path`（音=绿/视=紫徽章）；预览弹窗复用 `#preview-layer`，`mountSignedMedia()` 统一挂载带签名 URL 的原生播放器（autoplay、controls、nodownload），并以 `previewToken` 防止快速切换时旧请求覆盖；工具结果侧 `extractToolAudios/Videos` 兼容 MCP 扁平与 ACP 嵌套两种 content block，为 D61 `zhijue_music` 返回 `{type:'audio'}` 预埋渲染（当前无真实音频工具，jsdom 用构造 block 覆盖）。
 - **不做什么**：不做媒体转码/缩略图/波形（播放原文件即可，浏览器不支持的 mkv/flac 等格式留给系统播放器/reveal）；不做媒体库/播放列表/弹幕；不把媒体字节写进 events.jsonl、SQLite 或 git；不做云端媒体鉴权（纯本机单用户）。
 - **验证**：gateway 用例覆盖 200 全量字节一致、206 区间/suffix、坏令牌 403、非媒体/越界拒绝、revealMedia 白名单；web-ui 用例覆盖提取器、芯片→签名播放器、文件树媒体分支；typecheck 0、310/310、门禁 10/10。真机播放证据在部署后用本机真实 mp3/mp4 浏览器验收（jsdom 不验证解码/发声）。
+
+### D61 SeedMusic 入智觉 MCP：T2M 最小适配器与真实容器回退（2026-12-30，全模态路线图 D61）
+
+- **用户授权与账号前提**：路线图 D1–D3 获「我全都同意，我这个账号是订阅账号」批准；D61 音乐/视频沿用当前已登录豆包订阅账号，先做单次最小 spike 记录真实配额/门槛，不编造订阅档位、价格或额度。
+- **范围收敛**：本轮只内化 `seed-music-doubao` 的 **text_to_music（T2M）** 路由：`prompt` 必填，`lyrics` ≤2000 字且未提供时不传，`duration` 仅在明确单一时长时传；不做 `audio_to_music` 改编、`voice_clone` 选声/克隆、参考音频 URL、歌曲搜索或播放。后三者需要额外资源/音色契约，留待真实需求。
+- **跨仓实现边界**：主体在智觉仓 `T:\mostidea\zhixu-vision`（本地仓无远端，按授权本地 commit）：新增 `src/providers/doubao-music.mjs` 与 `zhijue music` CLI，MCP 工具 6→7 为 `zhijue_music`，返回文本元数据 + `{type:'audio',data:base64,mimeType}` block；智灵仓只同步 `MCP_SERVER_CATALOG.zhijue.tools` 与 capabilities 断言，不直接调豆包、不新增 WS/UI——D60 的 `extractToolAudios` 与 `.tool-audios audio` 已承接播放。
+- **真机契约修正（不把供应商行为写成理想契约）**：首次通用「科技感片头」spike 被 SeedMusic 版权/相似度检查拦截，工具明确提示不要重试同一请求；该次未触发订阅/专业版/付费墙。第二次改用显著具体的原创「芯片芭蕾」三拍子、五声音阶、8-bit 木琴等描述，约 128s 成功：**18.000s、AAC LC 44.1kHz 立体声、192kb/s、437,714B M4A**。关键坑：即使提示词给的是 `.mp3` 目标路径，豆包 agent 仍按真实容器保存为同主文件名 `.m4a`；因此适配器不能强制要求精确 `.mp3` 存在，也不能把 M4A 字节改后缀冒充 `audio/mpeg`。`resolveGeneratedAudio()` 限定同目录、同主文件名、音频扩展白名单、本轮 mtime 窗口与魔数嗅探，返回实际 `audioPath`/`audio/mp4`；这不是任意目录扫描器。
+- **安全/成本边界**：`zhijue_music` 与 `zhijue_image` 同为有云端额度消耗的生成工具，不进 `capabilities.toolGuide` 的无参只读白名单；D54 仍负责通用 MCP 工具审批、参数表单与额度确认。适配器不保存豆包凭据/CDN 签名到仓库；音乐产物默认由调用方指定到项目 out/会话工作区，正式 REV 归档仍走 E 盘规范。
+- **验证**：智觉离线测试 **79/79**（新增音乐 provider 7 个顶层用例并扩展 MCP 七工具契约/缺参冲突用例），真机 ffmpeg 探测与 D60 播放器验证 M4A；智灵 typecheck 0、全量 310/310、文档/卫生门禁 10/10，catalog 为 7 工具。真实经智灵会话调用 `mcp__zhijue__zhijue_music` 的审批/工具卡链路留待 D54 或下一次会话狗食；本轮 MCP server 协议由 stdio 测试直接覆盖。
