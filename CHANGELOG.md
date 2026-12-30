@@ -2,7 +2,9 @@
 
 版本号遵循语义化版本（主版本.次版本.修订号）。开发期的 `1.3.0-dev.*` 迭代全部合并为 `1.0.0` 首个公开基线；实现细节以 `docs/MAP.md`（实现地图）与 `docs/DECISIONS.md`（决策台账）为准。
 
-## [Unreleased]
+## [1.1.0] - 2026-12-30
+
+> 2026-12-30 定版（对应 main 提交 `095c637`，CI run 52654653074 通过）。本版汇总 v1.0.0 后的模型目录精简、知识库增量刷新与体检、前端性能/交互打磨、热更新与网关看护、通用 MCP 插槽、能力中心与工具契约浏览器、智觉图片/音乐工具链，以及图片/音频/视频预览能力。
 
 ### 新增
 
@@ -30,63 +32,63 @@
 - 右侧状态栏「各模型 Token」面板改为**固定 4 张模型卡视窗、超出在列表内部滚动**（用户反馈：模型一多整条右栏跟着滚）。列表外包 `#model-usage-wrap`（`.mu-list-wrap`），`#model-usage-list` 限高为恰好 4 卡：CSS 以 `--mu-row-h:42px` + `--mu-gap:5px` 兜底算出 `max-height:183px`，真实浏览器渲染后 `fitModelUsageList()` 按首行 `offsetHeight` 与 computed `row-gap` 写内联精确值（真机 45px 行→195px；jsdom 等零布局环境自动跳过），窗口缩放经 rAF 重校准；滚动条收为 6px 细条，`scroll-snap-type:y proximity` 让卡片对齐，`overscroll-behavior:contain` 阻断滚动链（滚到边界不带动右栏）；`updateModelUsageEdges()` 按滚动位置切换 wrap 的 `.can-up/.can-down`，用 mask 在仍有内容的边缘做 16px 渐隐提示。同时移除旧的 `rows.slice(0,8)` 截断与「另有 N 个模型未展开」脚注——网关 `usage.models` 本就返回全量聚合行，现在全部渲染、列表内滚动。扩展 `web-ui.test.ts` 既有用例播种 10 个模型（越过旧 8 条上限），断言全量 10 行渲染、无「未展开」脚注、wrap 包裹与 `overflow-y:auto`/`max-height:183px` 兜底样式（MAP 已同步）。
 - 同面板第二轮精简（用户：「外部滑动好像有点多余，然后减少那个明显的解释性文字」）：① 删除列表下方常驻脚注「本机网关累计 · 缓存读计入输入侧 · 金额为估算」（`.mu-foot` 节点与 CSS 一并移除），完整口径原样迁入 `.mu-title` 的 `title` 悬停提示，信息不丢、界面不铺解释文字；② 消除右栏外层滚动：新增 `.status-group-cost` 类并打通 `#status-rail`→`.rail-status`（`min-height:0`）→费用组（`flex:1 1 auto;min-height:0`）→`#model-usage`（`min-height:0`）→`.mu-list-wrap`（flex 列+`min-height:0`）→`#model-usage-list`（`flex:0 1 auto;min-height:60px`）的收缩链，矮窗口下列表从 4 卡视窗自动收缩到 60px 保底并始终内部滚动；CDP 多视口实测 1707×1027（用户主屏 2560×1600@150% 的最大化客户区）、1366×768、1280×720 下右栏 `scrollHeight===clientHeight` 无外部滚动条，仅 <640px 极矮窗口保留 `overflow-y:auto` 兜底；③ 滚动条只保留 `::-webkit-scrollbar*` 定制（6px、透明轨道、圆角滑块、button 隐藏）——排障确认不能同时设标准 `scrollbar-width:thin`：Chromium 会因此切到标准滚动条渲染路径，把 webkit 定制整体旁路并在本机画出经典箭头（CDP 2x 局部截图 + computed `scrollbar-width` 定位，删除该标准属性后恢复预期细条）。真机 CUA 滚轮验证内部滚动/吸附与外层固定；`web-ui.test.ts` 补脚注移除、title 迁移、费用组收缩类、`min-height:60px` 与 `scrollbar-width:auto` 防回潮断言（MAP 已同步）。
 
-## [1.1.0] - 2026-12-29
+### 2026-12-29 候选批次明细
 
-> 状态：主干候选已完成本地全量测试、真实上游冒烟、正式 LZMA 安装包隔离安装/桌面冒烟/卸载验收与本机安装版同步；**尚未打 tag、发布 GitHub/Gitee Release 或上传资产**。公开更新通道 `updates.json` 在正式发布前仍保持 `1.0.0`，避免旧版提前看到不存在的 Release。
+> 以下为 2026-12-29 候选批次明细：当时已完成本地全量测试、真实上游冒烟、NSIS 安装包隔离安装/桌面冒烟/卸载验收与本机安装版同步。最终 v1.1.0 于 2026-12-30 继续纳入 D48–D61、媒体层与文案收敛后定版。
 
-### 模型目录
+#### 模型目录
 
 - 模型下拉从五家 18 个精简为 **11 个**当代代表模型（D45 初版 10 个 → D46 接入两个新型号到 12 → D47 移除将下架的 K2 系列后 11）：DeepSeek `deepseek-flash`/`deepseek-v4-pro`；MiniMax `MiniMax-M3.1-Flash`/`MiniMax-M4`/`MiniMax-M4-Highspeed`；GLM `glm-5.3-flash`/`glm-5.4`；Kimi `kimi-k3.1-pro`/`kimi-k3.2-flash`（默认）；腾讯 `hy4-flash`/`hy4`。新增 `VISIBLE_PROVIDER_MODELS` 白名单与 `filterVisibleModels()`，并入 `filterConfigOptionsByProviders` 唯一过滤入口（先按 Key 隐藏整组、再裁代表模型）；未知 provider 原样保留，已登记厂商白名单零命中时 fail-open 保留整组；过滤只裁选项不改写 `currentValue`，失效当前值的同厂商迁移与上游切换由 `SessionManager.resolveModelConfig` + `replacementModelValue` 负责（见 D47）。MiniMax 默认模型由 `MiniMax-M3` 调整为 `MiniMax-M3.1-Flash`，Kimi 默认由将下架的 `kimi-k2.7-code` 调整为 `kimi-k3.2-flash`；`pricing.json` 保留全部旧模型价格供历史账单计价，`data/model-catalog.json` 缓存无需清理（展示层读取时过滤；决策 D45/D47，测试 284→289）。
 - 同日完成两个线上新型号的底座接入闭环（用户「做」批准）：智序仓 `944ab198` 在 `zhixu/harness-acp/cordis.patch.yml` 给 `minimax-cn`/`moonshotai-cn` 写显式 `models` 列表（旧 id 稀疏继承 pi-ai 1.9.0 目录，新增 `MiniMax-M4-Highspeed`、`kimi-k3.2-flash` 完整声明），`check:zhixu` 7/7 PASS；安装版 runtime 外科式同步该 patch（原文件备份）。智灵白名单一度扩到 12 项，`pricing.json` 按官方价补 `MiniMax-M4-Highspeed` 10/40/0.6、`kimi-k3.2-flash` 2/8/0.04（元/百万 tokens，2026-12-29 核验）。真机经生产 WS 切两模型各跑一轮均回复 `pong`、遥测模型名一致（Kimi 首跑被压缩守卫拦下：显式 `maxTokens` 不能与 1M 上下文等宽，按官方默认输出预留改 131072 后通过，详见智序 DECISIONS 第 8 节第 11 条与智灵 D46）。Kimi K2 系列官方计划 2026 年 12 月底下线（新注册用户 10-31 起不可用），当日老 Key 实测 `kimi-k2.7-code` 仍在线；当日下午按用户「快下架的直接不收」决定提前移出精选并迁默认，见下条 D47。
 - 按用户「快下架的直接不收」移除计划 12 月底下架的 Kimi K2 系列（`kimi-k2.6`/`kimi-k2.7-code`/`kimi-k2.7-code-highspeed`），精选列表 12→**11**：Kimi 组只留 `kimi-k3.1-pro`（旗舰）与 `kimi-k3.2-flash`（新默认，低价 Flash 档），`DEFAULT_PROVIDER_MODELS.kimi` 由 `kimi-k2.7-code` 改为 `kimi-k3.2-flash`；`pricing.json` 保留 K2 旧价供历史账单，智序底座 patch 的全量目录不动（probe 漂移监控与上游 CLI 仍用）。修复迁移跳厂商缺陷：新增 `replacementModelValue()`，旧会话/记忆值命中已下架模型时**优先迁到同厂商当代默认**（此前五家 Key 全配时 `chooseModelValue` 会跳到 DeepSeek），`SessionManager.resolveModelConfig` 两个回退分支接入；新增纯函数用例与网关级旧会话迁移用例（287→**289**），真机播种钉在 `kimi-k2.7-code` 的旧会话经 WS `session.load` 验证就地迁为 `kimi-k3.2-flash` 且落盘。
 
-### 热更新
+#### 热更新
 
 - 落地前端热更新第一阶段：新增认证 WS `ui.reload`，网关仅在没有运行轮次时向所有已认证窗口广播刷新；`scripts/reload-ui.mjs` 从用户根 `config.json` 与 `dataDir/token` 解析端口/令牌并发送该方法。`sync-installed.ps1` 新增 `-WebOnly [-NoReload] [-UserRoot <dir>]`，只镜像 `web/`、重建 `install-manifest.json` 并触发热刷新，不停止网关或替换 `src/`/Rust/runtime。前端收到事件后暂存未发送草稿到 `sessionStorage`，再延迟重载并在初始化时恢复；活动轮次期间拒绝广播，避免打断任务（新增 `ui-reload.test.ts` 2 例、扩展 `web-ui.test.ts` 与 `sync-installed.test.ts`，测试 271→275；决策 D41）。
 - 明确热更新签名边界：当前本机同步与前端热刷新不要求 Windows Authenticode，SignPath/商业证书暂缓；未来应用自行下载并替换网关、壳或 runtime 前，必须补自管更新清单签名、逐文件 SHA-256、防回滚、原子替换、健康检查与回滚（决策 D42）。
 - 新增安全重启预检：认证 WS `update.preflight` 只读返回 `busy/runningCount/runningSessions/safeToRestart` 等状态；`scripts/update-preflight.mjs` 支持单次预检与 `--wait` 轮询（忙时退出码 3）。`sync-installed.ps1` 完整同步 `-Restart` 新增 `-WaitForIdle [-IdleTimeoutSec <秒>] [-IdlePollIntervalMs <毫秒>]`，关闭进程前等待活动轮次结束，等待超时则停止且不强杀；`-WaitForIdle` 不适用 `-WebOnly`（新增 `update-preflight.test.ts` 2 例、扩展 `sync-installed.test.ts` 1 例，测试 275→278）。
 - 网关原地重启（热更新第三阶段）：新增认证 WS `gateway.restart`，空闲时先广播 `ui.reload` 让窗口在旧进程退出前加载新前端，再以约定退出码 42 优雅关闭；`/health` 增 `pid`，`scripts/restart-gateway.mjs --wait` 可按 PID 确认新网关。Rust 壳新增 `supervise_gateway` 看护线程，仅对退出码 42 且非应用退出流程中的网关用同一配置重新拉起，桌面窗口不关闭；其他异常退出不自动循环重启。`sync-installed.ps1` 新增 `-GatewayOnly [-WaitForIdle]`，同步 `src/web/docs/scripts` 与根运行文件后只重启网关，不重启桌面壳；Rust 策略补 1 个单测，TS 新增 `gateway-restart.test.ts` 3 例、扩展 `sync-installed.test.ts` 1 例，测试 278→282（决策 D43）。
 
-### 交互与恢复
+#### 交互与恢复
 
 - 新增中断后的「继续上次任务」入口：当最后一轮以 `cancelled`/`canceled`/`error`/`interrupted` 收尾时，composer 显示 `#continue-btn`；点击发送固定的可见续跑提示，要求模型基于已有上下文、工具结果和未完成步骤从断点继续，仍复用既有 `session.prompt`、ACP `session/resume` 与冷启动摘要链路，不新增协议方法。正常完成的新一轮、运行中或已关闭会话不显示该按钮；`support/fake-acp.mjs` 新增 `CANCELLED_REPLY` 夹具，`web-ui.test.ts` 补端到端回归。
 
-### 知识库治理
+#### 知识库治理
 
 - 知识体检新增只读「证据契约」报告：识别 `ttlDays` 过期、缺 `verified` 的 TTL 卡、空 `evidence` 字段，以及“覆盖率/逐行读完/全部实测”等强断言缺少 frontmatter `evidence` 的卡片；`zhixu-kind/card-kind/type: audit-snapshot|snapshot|audit-report` 归类为日期快照，只走快照标注而不交给本机模型改写。新增跨卡片重复长主张检测，输出重复位置以推动单一事实卡/链接化；这些结果进入 `knowledge.health` JSON 报告的 `evidence` 与 `crossFile` 字段，并在知识页体检面板直接展示证据候选、重复路径与原文摘要；不自动改写用户知识卡（新增 1 个后端测试并扩展既有前端体检用例，测试 270→271）。
 - 修复知识库索引不自动追新（v1.1.0 狗食 P2）：此前 `knowledge.status` 只读统计、`KnowledgeIndex.ensureIndexed()` 在首次建库后成为 no-op，网关长期运行期间新增的会话/笔记（真机即 12 月 28 日批量整理的 6 张卡片与 5 个新会话）必须手动「重建索引」才可检索。新增服务端 `refreshKnowledgeIndex()`：网关启动后 `setImmediate` 先做一次增量扫描，`knowledge.status`/`knowledge.search`/`knowledge.ask` 处理前按 mtime+size 增量 `reindexAll()` 并异步补齐向量；扫描整体失败时记录错误并退回当前 `stats()`，不阻断检索。前端每次进入知识库 tab 都刷新状态（不再仅首次加载），手动 force 重建按钮保留。新增运行中新增会话/笔记经 status 与 search 自动发现的回归 1 例，并把旧 vault WS 用例的首次 status 契约从 `documents=0` 更新为 `1`，测试 283→284；真机安装库已增量追平 42 会话 / 45 笔记 / 3034 chunks，向量 3034/3034、semantic `ready`。
 
-### 可维护性
+#### 可维护性
 
 - 修复自我审计发现的已核实漂移：移除无静态元素对应的 `$('credential-status')` 死分支；设置按钮 tooltip 从「配置 DeepSeek API Key」改为覆盖五家厂商与应用选项；`frontend-hygiene.test.ts` 新增静态 `$('id')` 引用门禁与旧文案/继续入口断言。同步修正 MAP 的 `maxWsPayloadBytes` 代码兜底与示例模板口径、`session.load.beforeSeq/limit` 分页、`note.kind` 清单、OPERATIONS 图片粘贴说明和易过期硬编码测试数；DECISIONS D5 标记为被 D23 部分修订（测试 268→270）。
 - 新增 `test/frontend-hygiene.test.ts` 防回潮门禁：锁定模型别名/provider 路由由后端 `hello.modelAliases` 单源下发，前端不再复制 `MODEL_ID_ALIASES`；`req.risk` 死代码、`innerHTML`、非兼容用途的 DSH 文案不得回潮；前端展示版本必须来自网关数据；`set-version.mjs --check` 与 `resolveAppVersion()` 守住版本号单源。审计确认旧评审中的别名复制、`req.risk`、3 处 DSH 产品文案在当前 v1 主干已清理，唯一 DSH 字面量是旧 `dsh-shell.*` 本地存储键迁移；当前保留无构建单文件前端，拆分触发条件与权衡登记 D38（新增 3 个卫生门禁用例，测试 265→268）。
 
-### 渲染与性能
+#### 渲染与性能
 
 - 超长流式回复二次优化：活动助手块在流式期间保持同一个 `.msg.assistant` 节点；短回复继续按 64ms 合并节奏实时 Markdown 渲染，超过 6000 字的长回复改为 `Text.appendData()` 原位追加纯文本尾部，并至少间隔 500ms 低频重排 Markdown，`turn_end`/错误/状态收尾时在原节点内完成最终 Markdown 定稿；切会话、重载会话或清空转录时重置流式视图状态。`support/fake-acp.mjs` 新增 `STREAM:<n>:<delayMs>` 慢节拍与 `STREAM_MD:<delayMs>` 跨片段 Markdown 夹具，`web-ui.test.ts` 新增节点原位复用和跨片段代码块/表格最终解析用例（263→265）。
 - 流式渲染优化：`onSessionEvent` 对 `text`/`thought` 增量改为 rAF + 最小间隔 64ms 合并渲染（`scheduleTranscriptRender`/`flushTranscriptRender`），期间不再逐个增量重建侧栏、头部徽标与审批弹窗；`turn_end`/`status`/`config`/工具调用/审批/错误等结构事件仍同步 flush；`loadSession()` 取消待执行的流式渲染；`renderTurnDots()` 仅在轮次签名变化时重算高亮点。实测 REV-A 基线 1000 增量突发：UI 墙钟 11.98s → 约 0.21s，主线程 Task 11.9s → 0.09s，Layout 10.3s → 0.04s，帧 p95 115ms → 12ms（详见 `E:\ai产物\规则与基线\智灵性能基线-流式渲染优化-REV-B`）；`web-ui.test.ts` 新增流式合并回归用例（262→263）。
 
-### 性能基线
+#### 性能基线
 
 - 新增 `scripts/perf-baseline.mjs`：在隔离用户根与合成夹具上用真实安装版 WebView2 CDP 采集启动、长会话加载（1000 事件可见窗口）、500 项文件树、设置弹窗、流式渲染、WS/knowledge 延迟与进程内存基线；`support/fake-acp.mjs` 增 `STREAM:<n>` 关键字（一次 prompt 向同一条消息突发 n 个文本增量）供流式压测（MAP 已同步）。
 
-### 测试与门禁
+#### 测试与门禁
 
 - `test/map-consistency.test.ts` 升级为按章节校验：配置键必须在 §4 表格行、`ClientMessage`/特性 `wsHandlers`/HTTP 路由必须在 §11、模块与桌面文件在 §8、脚本在 §5、特性前端在 §9、测试与 npm scripts 在 §14/§3/§5 登记（MAP 已同步）。
 - 新增 `test/packaging-scripts.test.ts`：夹具仓库冒烟覆盖 `set-version.mjs`（五文件同步、`--check` 漂移、非法参数）、`release.mjs`（`--dry-run` 不落盘、拒绝 `--publish --dry-run`、脏树/版本不符/标签已存在拒绝、正式提交 + 附注标签）、`assemble-stage.mjs`（夹具组装、SHA-256 匹配与不匹配、非空目标 `--force`、禁入文件拦截、清单生成）；测试 257→262。
 
-### 发布工程化
+#### 发布工程化
 
 - v1.1.0 候选真机验收：真实智序 `smoke-real-paths.mjs` 9 个场景全部通过；NSIS fast 安装包完成隔离目录静默安装、覆盖安装、独立端口桌面冒烟与默认卸载保留用户数据验证。修复干净 NSIS 安装后 stage 清单未包含安装器注入的根 `install.ps1`/`uninstall.ps1`/安装与卸载 cmd，导致 `install-manifest check` 立即报 `extra` 的问题：`post-install.ps1` 收尾改用安装目录内 Node 重建 manifest，并新增 `installer-scripts.test.ts` 防回潮断言（测试 282→283）。
 - `scripts/set-version.mjs`：一条命令同步 6 个文件 7 处版本号（`--check` 只校验）。
 - `scripts/assemble-stage.mjs`：一条命令组装发布 stage 目录；NOTICE 等声明文件随 stage 与安装目录同步；目录包入口脚本收进仓库，stage 不再手工补文件。
 - `scripts/release.mjs`：版本一致性校验、从上一个 tag 生成 CHANGELOG 段落、更新 `updates.json`、提交并打 annotated tag；仅 `--publish` 才 push main/tag、创建 GitHub Release 并上传资产。Node 发行包改为自动发现。
 
-### 智序运行时
+#### 智序运行时
 
 - 物化上游补丁 `zhixu/upstream-baseline.patch`，runtime 重建不再依赖智序整树归档。
 
-### 文档
+#### 文档
 
 - MAP §13 注明界面显示名 `DeepSeek-V4.1-Flash` 对应配置/API id `deepseek-flash`（2026-12-26 核验 DeepSeek `/models`，非独立计费模型）。
 - 新增 `NOTICE.md` 归属与声明；README 补充与 DSH 的关系和商标边界。

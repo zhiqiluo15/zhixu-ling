@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
-  "releaseNotes": "首个公开基线版本。智灵（桌面壳 + 本地网关 + 单文件前端）、智序自有层源码 zhixu/ 与预构建 runtime（vendor/）同仓发布；位置与地图、自判开关、影子策略、智者作为实验特性一并公开，默认关闭或标注实验。",
-  "releasePage": "https://github.com/zhiqiluo15/zhixu-ling/releases/tag/v1.0.0"
+  "version": "1.1.0",
+  "releaseNotes": "v1.1.0 定版：模型目录精简为 11 个代表模型并支持五家 Key；知识库自动增量刷新与证据体检；长对话渲染/性能、热更新与网关看护增强；新增通用 MCP 插槽、能力中心和工具契约浏览器；支持图片、音频、视频预览与本地签名流式播放。智觉图片/音乐 MCP 需另行配置。安装包未签名，安装前请核对 Release 中的 SHA-256。",
+  "releasePage": "https://github.com/zhiqiluo15/zhixu-ling/releases/tag/v1.1.0"
 }
