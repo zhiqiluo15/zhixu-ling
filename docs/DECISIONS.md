@@ -1,6 +1,6 @@
 # 智序之灵 设计决策记录（DECISIONS）
 
-> 记录“为什么这么做、放弃了什么、代价是什么、证据在哪”。最后核对：2026-12-28（D43 网关原地重启；D42 签名策略口径；D41 前端热更新第一阶段；D40 知识卡证据契约与重复检测；D39 中断后一键继续；D38 前端可维护性门禁；D37 超长流式助手块原位追加与低频 Markdown 重排；D36 单仓全量公开与 v1.0.0 基线）。
+> 记录“为什么这么做、放弃了什么、代价是什么、证据在哪”。最后核对：2026-12-31（文末「混合架构」定调：稳定内核 + 进程外能力 + 轻量进程内插件；D43 网关原地重启；D42 签名策略口径；D41 前端热更新第一阶段；D40 知识卡证据契约与重复检测；D39 中断后一键继续；D38 前端可维护性门禁；D37 超长流式助手块原位追加与低频 Markdown 重排；D36 单仓全量公开与 v1.0.0 基线）。
 > 实现细节与导航见 [MAP.md](MAP.md)；运行维护见 [OPERATIONS.md](OPERATIONS.md)；限制汇总见 [已知限制.md](已知限制.md)；已被取代的决策全文见 [DECISIONS-ARCHIVE.md](DECISIONS-ARCHIVE.md)。
 
 格式：**背景 / 备选 / 决定 / 代价与边界 / 证据**。每条决策标题下第一行标明 **状态：生效 / 部分修订 / 已退役**（截至 2026-12-25）；已退役条目在主文件只留同编号短存根并链接归档文件，回答“现在怎么实现”时以现行条目、MAP 与源码为准。
@@ -636,3 +636,16 @@
 
 - **探针结论（智灵无行为改动）**：① **压缩摘要低 effort 否决**——DeepSeek Messages 与 Kimi Chat Completions 控制实验（同一长前缀按 high,high,low,low 发送）显示同 effort 命中（第 2 次 cache_read 2688 / cached 2816），改 `output_config.effort` 或 `reasoning_effort` 立刻整段前缀 miss 并在换回后重新命中；摘要请求发生在大上下文时点，改 effort 会丢全前缀缓存并污染下一次请求，净成本为负，不实施。② **Kimi 1h TTL 暂不启用**——`prompt_cache_options: {ttl:'1h'}` raw 探针确认生效（响应头 `msh-usage-cache-write-tokens-1h=1536`、后续同前缀 cached=1536）；但本地遥测 906 次调用相邻调用间隔约 95.5% ≤5m、仅约 3.5% 落在 5–60m，且近两日 Kimi 仅 7 次调用，1h 写入 2× 溢价在短间隔负载下回不了本；账单侧已按响应头拆分计价，未来常用 Kimi 长停顿会话再评估。③ **其余路由会话中追加工具不支持**——`kimi-k2.7-code`、`glm-5.3-flash`、`hy4-flash`、`MiniMax-M3.1-Flash` 的 `{role:'system',tools:[...]}` 与 `tool_addition` 两种形态均被拒或忽略（200 但模型看不到新增工具）；`deepseek-v4-pro` 实测支持（带 `anthropic-beta: mid-conversation-tool-changes-2026-07-01` 返回 `tool_use`），已在智序 `DEFAULT_MODELS` 补 `toolUpdate: 'addition-only'`（智序提交 `3af706ce`，`check:zhixu` 7/7 PASS / 1435 Vitest，B 类补丁登记 `upstream-patches.json` 与 `ZHIXU.md §19.2`），runtime 重建部署至 `T:\zhixu-ling\app\zhixu`（备份 `zhixu.bak-20261230-batch3`），网关重启 pid 33876、`installIntegrity: ok`。④ **miss 归因/缓存倒计时暂不做**：本地 DeepSeek 缓存在 30–60m 间隔后仍多次命中（如间隔 502s 后 prevCtx 185600 → read 187264），固定 5m 倒计时会误导；前缀指纹需 harness 逐请求哈希与遥测扩展，另立批次。
 - **验证**：智序 `pnpm run check:zhixu` 7/7 PASS（34 文件 1435 Vitest）、runtime.json commit `3af706ce`、安装版网关 `gateway.restart-ready` 返回 `installIntegrity: ok`；探针脚本用完即删，不落仓库。
+
+### 混合架构：稳定内核 + 进程外能力 + 轻量进程内插件（2026-12-31，用户同意）
+
+- **缘起**：用户问「智灵现在是微内核架构吗」，核对结论是**不是严格微内核**——网关是 `src/` 34 个核心模块 + 4 个 `src/features/<id>` 可选特性的分层单体，`LingFeature` 只开放配置认领、提示块、只读观察与审批展示、WS/只读 HTTP、前端资源、外链白名单等外围钩子（`src/features.ts`），不能裁决核心流程；上游智序子进程与智觉 MCP 则已是进程外能力。用户随后问「混合架构是不是比较好」并回复「我同意」。
+- **判断**：纯微内核（把会话/协议/审批/存储也拆成可装卸模块或进程）对自用单机桌面壳是负收益——IPC、版本兼容、调试、安装包与启动复杂度都上升，且前端明确坚持无构建单文件（D38）；纯单体则让知识库/沉淀/能力中心继续堆进核心、边界模糊。取混合：稳定部分进内核，变化快的走进程外，UI/只读扩展留进程内。
+- **三层归位（2026-12-31 盘点，模块职责见 MAP §8）**：
+  1. **稳定内核（少变、强一致）**：`main/config/version/errors`（入口与配置）、`server/protocol`（HTTP/WS 路由骨架、首帧鉴权、CSP、Origin）、`session-manager/acp-client/zhixu-ext/normalize/store/summary/titles`（会话生命周期、ACP、转录落盘与摘要）、`host-prompt/identity`（宿主槽位与内置身份）、`data-acl/install-integrity/audit/external-open/prompt-images`（安全与边界校验）、`usage/usage-ledger/billing/credentials`（计费与凭据）、`features.ts`（扩展契约）与 `web/index.html` 主壳。
+  2. **内核内可选模块（网关内、稳定接口、可关不加载；暂不拆进程）**：`knowledge/embeddings/distill/knowledge-health/search`（知识库与沉淀）、`capabilities/mcp/mcp-probe`（能力目录与 MCP 插槽）、`workspace-files/media-stream/directory-picker`（文件与媒体）、`model-options`（模型目录策略）、`update-check`。
+  3. **进程内插件（`LingFeature`，只做轻扩展）**：`src/features/{location,policy-shadow,sage,self-judge}` 与 `web/features/*`；负责配置认领、提示块、只读观察与审批展示、WS/HTTP 扩展、前端资源、外链白名单，不参与审批裁决与上游接管。
+  4. **进程外能力（首选承接重型/易变能力）**：每会话一个上游智序子进程（ACP，`dsh.bin`）；MCP server 经 `mcpServers` 插槽接入（D48/D50，当前智觉 7 工具 D57/D61）。新增模型方言、生成、媒体、重型工具优先做成独立 MCP 进程或子进程，不塞进网关核心。
+- **后续新能力的归位判据**：先问三件事——是否核心协议/安全/存储/计费（→ 内核）；是否重型或需要独立演化（→ 进程外 MCP/子进程）；是否只是配置/UI/只读观察（→ `LingFeature`）。不为架构而架构：不按「微内核」名字把所有东西拆进程，也不把核心业务包装成插件钩子。
+- **代价与边界**：本条只定架构方向与现有模块归位，**不触发本轮代码重构**；后续批次真要拆模块/拆进程时，按批次登记 MAP 与 DECISIONS 并跑全量测试与真机验证。内核内可选模块目前仍与核心同进程、共享 `GatewayConfig` 与 `server.ts` 路由，是「逻辑分层」而非「物理隔离」。
+- **证据**：`src/features.ts`（`LingFeature` 钩子面与目录发现）、`docs/MAP.md` §2（分层架构）/§8（模块索引）/§16（特性扩展）、D1（分层单体）、D29（智序并入核心）、D38（无构建单文件前端）、D48/D50（MCP 插槽）。
