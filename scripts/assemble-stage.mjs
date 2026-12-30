@@ -6,7 +6,7 @@
  *   node scripts/assemble-stage.mjs --out <dir> --node <node-dist-dir> [--exe <path>] [--runtime <tar.gz>] [--force]
  *
  * Stage contents (see docs/OPERATIONS.md §6.2 step 5):
- *   zhixu-ling.exe, src/, web/, docs/, scripts/, desktop/src-tauri/icons/, node_modules/ws/,
+ *   zhixu-ling.exe, src/, web/, docs/, scripts/, desktop/src-tauri/icons/, 生产依赖 node_modules（由 prod-deps.mjs 从 lock 计算：ws、sherpa-onnx-node/平台包、msedge-tts 及其传递依赖）,
  *   runtime/node/ (external Node distribution), zhixu/ (unpacked vendor runtime tarball),
  *   package.json, package-lock.json, pricing.json, config.example.json,
  *   README.md, CHANGELOG.md, LICENSE, NOTICE.md, PRIVACY.md
@@ -17,8 +17,9 @@
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { listProductionNodeModules } from './prod-deps.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -126,9 +127,7 @@ const DIRS = [
   'docs',
   'scripts',
   join('desktop', 'src-tauri', 'icons'),
-  join('node_modules', 'ws'),
-  join('node_modules', 'sherpa-onnx-node'),
-  join('node_modules', 'sherpa-onnx-win-x64'),
+  ...listProductionNodeModules(root).map(rel => rel.split('/').join(sep)),
 ]
 
 for (const rel of ROOT_FILES) if (!existsSync(join(root, rel))) fail(`仓库缺少 ${rel}`)

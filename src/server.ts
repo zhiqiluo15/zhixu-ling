@@ -61,6 +61,7 @@ import {
 import { buildCapabilitiesStatus, scanSkillCatalog, BUILTIN_CAPABILITIES, MCP_SERVER_CATALOG, type McpProbeState } from './capabilities.ts'
 import { probeMcpServer, callMcpReadOnlyTool, toProductGuideText } from './mcp-probe.ts'
 import { SpeechService, maxSpeechSecondsForPayload } from './speech.ts'
+import { TtsService, TTS_VOICES, isSupportedTtsVoice } from './tts.ts'
 
 export interface GatewayDeps {
   pickDirectory?: (initialPath?: string) => Promise<string | null>
@@ -93,6 +94,8 @@ export interface GatewayDeps {
   features: readonly LingFeature[]
   /** D62 本地语音转写服务；测试可注入带假识别器的实例（不触本机模型/原生模块）。 */
   speech?: SpeechService
+  /** D63 对话朗读合成服务；测试可注入假合成器（不触 Edge 网络）。 */
+  tts?: TtsService
   /** 透传给特性扩展的依赖袋（如 fetchAmap / detectLocation 测试探针）。 */
   [key: string]: unknown
 }
@@ -182,6 +185,7 @@ export async function createGateway(
     modelDir: config.speechModelDir,
     maxAudioSeconds: maxSpeechSecondsForPayload(config.maxWsPayloadBytes),
   })
+  const tts = deps.tts ?? new TtsService({ cacheDir: join(config.dataDir, 'tts-cache') })
 
   const getBalances =
     deps.fetchBalances ??
@@ -719,6 +723,61 @@ export async function createGateway(
             throw new ShellError('bad_request', '缺少音频数据')
           }
           sendTo(client, { type: 'result', reqId, ok: true, data: await speech.transcribeWavBase64(msg.audioBase64) })
+          return
+        }
+        case 'speech.synthesize': {
+          if (typeof msg.text !== 'string' || !msg.text.trim()) {
+            throw new ShellError('bad_request', '缺少朗读文本')
+          }
+          let voice = config.ttsVoice
+          if (msg.voice !== undefined) {
+            if (typeof msg.voice !== 'string' || !isSupportedTtsVoice(msg.voice)) {
+              throw new ShellError('bad_request', `不支持的朗读音色：${String(msg.voice)}`)
+            }
+            voice = msg.voice
+          }
+          sendTo(client, { type: 'result', reqId, ok: true, data: await tts.synthesize(msg.text, voice) })
+          return
+        }
+        case 'tts.status': {
+          sendTo(client, {
+            type: 'result',
+            reqId,
+            ok: true,
+            data: { autoRead: config.ttsAutoRead, voice: config.ttsVoice, voices: TTS_VOICES },
+          })
+          return
+        }
+        case 'tts.configure': {
+          if (msg.autoRead === undefined && msg.voice === undefined) {
+            throw new ShellError('bad_request', '缺少要修改的语音朗读配置')
+          }
+          if (msg.autoRead !== undefined && typeof msg.autoRead !== 'boolean') {
+            throw new ShellError('bad_config', 'autoRead 必须是布尔值')
+          }
+          let voice: string | undefined
+          if (msg.voice !== undefined) {
+            if (typeof msg.voice !== 'string' || !isSupportedTtsVoice(msg.voice)) {
+              throw new ShellError('bad_config', '不支持的朗读音色')
+            }
+            voice = msg.voice
+          }
+          const patch: Record<string, boolean | string> = {}
+          if (typeof msg.autoRead === 'boolean') {
+            config.ttsAutoRead = msg.autoRead
+            patch.ttsAutoRead = msg.autoRead
+          }
+          if (voice) {
+            config.ttsVoice = voice
+            patch.ttsVoice = voice
+          }
+          patchConfigFile(config.configPath, patch)
+          sendTo(client, {
+            type: 'result',
+            reqId,
+            ok: true,
+            data: { autoRead: config.ttsAutoRead, voice: config.ttsVoice, voices: TTS_VOICES },
+          })
           return
         }
         case 'knowledge.status': {
@@ -1542,7 +1601,7 @@ export async function createGateway(
     async close() {
       for (const client of clients.values()) {
         try {
-          client.ws.close(1001, 'gateway shutting down')
+          client.ws.terminate()
         } catch {
           // already closed
         }
@@ -1556,7 +1615,11 @@ export async function createGateway(
         // index already closed
       }
       await new Promise<void>(resolvePromise => wss.close(() => resolvePromise()))
-      await new Promise<void>(resolvePromise => server.close(() => resolvePromise()))
+      await new Promise<void>(resolvePromise => {
+        server.close(() => resolvePromise())
+        // 浏览器/WebView2 的 keep-alive 连接会让 server.close 一直等待，直接关闭全部连接避免网关重启卡住。
+        server.closeAllConnections?.()
+      })
     },
   }
   return gateway

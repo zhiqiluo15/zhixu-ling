@@ -8,7 +8,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const SCRIPT_FILES = ['set-version.mjs', 'release.mjs', 'assemble-stage.mjs', 'install-manifest.mjs']
+const SCRIPT_FILES = ['set-version.mjs', 'release.mjs', 'assemble-stage.mjs', 'install-manifest.mjs', 'prod-deps.mjs']
 
 function copyScripts(root: string): void {
   mkdirSync(join(root, 'scripts'), { recursive: true })

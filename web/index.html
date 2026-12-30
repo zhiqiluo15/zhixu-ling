@@ -378,13 +378,15 @@
   .msg.user .bubble { background: var(--accent); color: #fff; border-bottom-right-radius: 6px; box-shadow: 0 1px 2px var(--accent-shadow); }
   .msg.assistant .bubble { background: transparent; border: 0; padding: 2px 0; }
   .msg.assistant { align-items: flex-start; gap: 8px; }
-  .msg-copy {
+  .msg-copy, .msg-read {
     flex: 0 0 auto; border: 1px solid var(--hairline); background: var(--control-bg); color: var(--muted);
     border-radius: 8px; padding: 2px 8px; font: inherit; font-size: 11px; line-height: 1.5; cursor: pointer;
     opacity: .55; transition: opacity .15s ease, color .15s ease, border-color .15s ease;
   }
-  .msg.assistant:hover .msg-copy, .msg-copy:focus-visible { opacity: 1; }
-  .msg-copy:hover { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+  .msg.assistant:hover .msg-copy, .msg.assistant:hover .msg-read, .msg-copy:focus-visible, .msg-read:focus-visible { opacity: 1; }
+  .msg-copy:hover, .msg-read:hover { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+  .msg-read.reading { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); opacity: 1; }
+  .tts-auto-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; color: var(--ink); cursor: pointer; user-select: none; }
   .bubble.md { white-space: normal; line-height: 1.7; }
   .bubble.md .md-stream-tail { white-space: pre-wrap; }
   .bubble.md .md-p { margin: 0 0 10px; }
@@ -1300,6 +1302,12 @@
         <option value="workspace-write">标准 · workspace-write（仅工作区可写，越权时弹审批）</option>
         <option value="read-only">只读 · read-only（禁止写入文件）</option>
       </select>
+    </div>
+    <div class="settings-section">
+      <div class="settings-section-title">语音朗读</div>
+      <label class="field-label" for="tts-voice-select">朗读音色</label>
+      <select id="tts-voice-select" class="field-input"></select>
+      <label class="tts-auto-row" for="tts-auto-read"><input id="tts-auto-read" type="checkbox"> 自动朗读回复</label>
     </div>
     <div class="settings-section">
       <div class="settings-section-title">导出文件夹<span class="info-dot" title="会话行悬停 ↓ 导出的 Markdown 会直接保存到这里，并自动打开资源管理器定位文件；默认在数据目录的 exports 下。">?</span></div>
@@ -2571,6 +2579,7 @@
       emitHello(msg);
       speechUi.status = null;
       void refreshSpeechStatus(true);
+      void refreshTtsStatus(true);
       reportTheme(document.documentElement.dataset.theme === 'cool' ? 'cool' : 'warm');
       if (!state.balanceTimer) {
         state.balanceTimer = setInterval(() => {
@@ -3005,6 +3014,10 @@
     renderCredentialStatus();
     refreshPermissionMode();
     refreshExportDir();
+    renderTtsSettings();
+    void refreshTtsStatus(true).then(() => {
+      if ($('settings-layer') && !$('settings-layer').hidden) renderTtsSettings();
+    });
     for (const section of featureSettings) {
       try { section.onOpen?.(); } catch (error) { console.error(error); }
     }
@@ -3032,7 +3045,9 @@
     const errorBox = $('settings-error');
     errorBox.hidden = true;
     errorBox.textContent = '';
-    if (!modeChanged && sectionDirty.length === 0 && !pendingKey) {
+    const ttsPatch = ttsSettingsPatch();
+    const ttsDirty = Object.keys(ttsPatch).length > 0;
+    if (!modeChanged && sectionDirty.length === 0 && !pendingKey && !ttsDirty) {
       errorBox.textContent = '未检测到修改';
       errorBox.hidden = false;
       return;
@@ -3057,6 +3072,12 @@
       for (const section of sectionDirty) {
         const message = await section.save();
         if (message) changed.push(message);
+      }
+      if (ttsDirty) {
+        const data = await request('tts.configure', ttsPatch);
+        ttsUi.status = data;
+        renderTtsSettings();
+        changed.push('语音朗读设置已更新');
       }
       if (pendingKey) {
         const status = await request('credentials.save', { provider: providerSelection, apiKey: pendingKey });
@@ -3116,6 +3137,7 @@
   }
 
   async function loadSession(id) {
+    stopReadAloud();
     cancelScheduledTranscriptRender();
     resetAssistantStreamState();
     try {
@@ -3199,6 +3221,7 @@
       if (event.decision !== 'allow') toast('审批' + decisionLabel(event.decision));
     }
     if (event.type === 'turn_start') state.running = true;
+    if (event.type === 'turn_start' || event.type === 'user') stopReadAloud();
     if (event.type === 'turn_end') state.running = false;
     if (event.type === 'status') {
       cur.status = event.status;
@@ -3218,7 +3241,10 @@
       refreshSessions();
     }
     // Phase 2: optional auto-distill after a clean turn end (debounced + server-side hash skip).
-    if (event.type === 'turn_end' && event.stopReason === 'end_turn') scheduleAutoDistill();
+    if (event.type === 'turn_end' && event.stopReason === 'end_turn') {
+      scheduleAutoDistill();
+      maybeAutoReadLastReply();
+    }
     if (event.type === 'telemetry') {
       refreshUsage(false);
       refreshSessionUsage(false);
@@ -4433,7 +4459,13 @@
           setTimeout(() => { if (copyBtn.isConnected) copyBtn.textContent = '复制'; }, 1500);
         });
       });
-      wrap.append(bubble, copyBtn);
+      const readBtn = el('button', 'msg-read', ttsUi.playingKey === block.key ? '停止' : '朗读');
+      readBtn.type = 'button';
+      readBtn.dataset.readKey = block.key;
+      readBtn.title = ttsUi.playingKey === block.key ? '停止朗读' : '朗读这条回复';
+      if (ttsUi.playingKey === block.key) readBtn.classList.add('reading');
+      readBtn.addEventListener('click', () => toggleReadBlock(block.key, block.text));
+      wrap.append(bubble, readBtn, copyBtn);
       return wrap;
     }
     if (block.kind === 'tool') {
@@ -5174,6 +5206,7 @@
       return;
     }
     try {
+      stopReadAloud();
       await request('session.prompt', { sessionId: cur.id, text, ...images.length > 0 ? { images } : {} });
       // 只有送达成功才清空：发送失败时保留文字与附件，方便换模型或移除图片后重试。
       input.value = '';
@@ -5451,6 +5484,240 @@
       speechUi.phase = 'idle';
       renderMicButton();
     }
+  }
+
+  // ---------- D63 对话朗读：回复气泡朗读按钮 + 自动朗读开关（Edge 神经语音，默认关） ----------
+
+  const ttsUi = {
+    status: null,
+    playingKey: null,
+    phase: 'idle',
+    audio: null,
+    objectUrl: null,
+    token: 0,
+    playCancel: null,
+    lastAutoKey: null,
+    editBaseline: null,
+  };
+
+  async function refreshTtsStatus(force = false) {
+    if (ttsUi.status && !force) return ttsUi.status;
+    try {
+      ttsUi.status = await request('tts.status');
+    } catch {
+      if (!ttsUi.status) ttsUi.status = null;
+    }
+    return ttsUi.status;
+  }
+
+  function cleanSpeechSource(raw) {
+    let text = String(raw || '').replace(/\r\n?/g, '\n');
+    text = text.replace(/```[\s\S]*?```/g, '（代码略）').replace(/~~~[\s\S]*?~~~/g, '（代码略）');
+    text = text.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+    text = text.replace(/`([^`\n]+)`/g, '$1').replace(/<[^>]+>/g, ' ');
+    text = text.replace(/^\s{0,3}#{1,6}\s*/gm, '').replace(/^\s{0,3}>\s?/gm, '');
+    text = text.replace(/^\s{0,3}([-*+]|\d+[.)])\s+/gm, '');
+    text = text.replace(/(\*\*|__)(.+?)\1/g, '$2').replace(/[_*`~#]/g, '');
+    return text.replace(/\s+/g, ' ').trim();
+  }
+
+  function splitSpeechChunks(text, maxLen = 420) {
+    const chunks = [];
+    let rest = text;
+    while (rest.length > maxLen) {
+      let cut = -1;
+      for (let i = Math.min(maxLen, rest.length - 1); i > maxLen * 0.4; i--) {
+        if (/[。！？!?；;\n]/.test(rest[i])) { cut = i + 1; break; }
+      }
+      if (cut < 0) {
+        for (let i = maxLen; i > maxLen * 0.5; i--) {
+          if (/[，,、：:\s]/.test(rest[i])) { cut = i + 1; break; }
+        }
+      }
+      if (cut < 0) cut = maxLen;
+      chunks.push(rest.slice(0, cut).trim());
+      rest = rest.slice(cut).trim();
+    }
+    if (rest) chunks.push(rest);
+    return chunks.filter(Boolean);
+  }
+
+  function base64ToBytes(base64) {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+
+  function syncReadButtons() {
+    const playing = ttsUi.playingKey;
+    for (const btn of document.querySelectorAll('.msg-read')) {
+      const active = !!playing && btn.dataset.readKey === playing;
+      btn.textContent = active ? '停止' : '朗读';
+      btn.classList.toggle('reading', active);
+      btn.title = active ? '停止朗读' : '朗读这条回复';
+    }
+  }
+
+  function playAudioUrl(url) {
+    return new Promise((resolve, reject) => {
+      const audio = new window.Audio(url);
+      ttsUi.audio = audio;
+      let settled = false;
+      const finish = (kind, error) => {
+        if (settled) return;
+        settled = true;
+        audio.onended = null;
+        audio.onerror = null;
+        if (ttsUi.audio === audio) ttsUi.audio = null;
+        if (ttsUi.playCancel === cancel) ttsUi.playCancel = null;
+        if (kind === 'error') reject(error || new Error('音频播放失败'));
+        else resolve(kind);
+      };
+      const cancel = () => finish('cancelled');
+      ttsUi.playCancel = cancel;
+      audio.onended = () => finish('ended');
+      audio.onerror = () => finish('error', new Error('音频播放失败'));
+      try {
+        const started = audio.play();
+        if (started && typeof started.catch === 'function') {
+          started.catch(error => finish('error', error));
+        }
+      } catch (error) {
+        finish('error', error);
+      }
+    });
+  }
+
+  function stopReadAloud() {
+    ttsUi.token++;
+    const audio = ttsUi.audio;
+    ttsUi.audio = null;
+    if (audio) {
+      try { audio.pause(); } catch {}
+      try { audio.src = ''; } catch {}
+    }
+    const cancel = ttsUi.playCancel;
+    ttsUi.playCancel = null;
+    if (cancel) {
+      try { cancel(); } catch {}
+    }
+    if (ttsUi.objectUrl) {
+      const url = ttsUi.objectUrl;
+      ttsUi.objectUrl = null;
+      try { URL.revokeObjectURL(url); } catch {}
+    }
+    ttsUi.playingKey = null;
+    ttsUi.phase = 'idle';
+    syncReadButtons();
+  }
+
+  async function startReadAloud(key, markdownText) {
+    stopReadAloud();
+    const text = cleanSpeechSource(markdownText);
+    if (!text) {
+      toast('没有可朗读的内容');
+      return;
+    }
+    const chunks = splitSpeechChunks(text, 420);
+    if (!chunks.length) {
+      toast('没有可朗读的内容');
+      return;
+    }
+    await refreshTtsStatus();
+    const token = ttsUi.token;
+    ttsUi.playingKey = key;
+    ttsUi.phase = 'loading';
+    syncReadButtons();
+    try {
+      for (const chunk of chunks) {
+        if (token !== ttsUi.token) return;
+        let result;
+        try {
+          result = await request('speech.synthesize', { text: chunk });
+        } catch (error) {
+          if (token !== ttsUi.token) return;
+          throw error;
+        }
+        if (token !== ttsUi.token) return;
+        const bytes = base64ToBytes(result && result.audioBase64 ? result.audioBase64 : '');
+        if (!bytes.length) throw new Error('语音合成返回空音频');
+        const blob = new Blob([bytes], { type: (result && result.mimeType) || 'audio/mpeg' });
+        const url = URL.createObjectURL(blob);
+        ttsUi.objectUrl = url;
+        ttsUi.phase = 'playing';
+        syncReadButtons();
+        const status = await playAudioUrl(url);
+        try { URL.revokeObjectURL(url); } catch {}
+        if (ttsUi.objectUrl === url) ttsUi.objectUrl = null;
+        if (status !== 'ended' || token !== ttsUi.token) return;
+      }
+    } catch (error) {
+      if (token === ttsUi.token) toast(error && error.message ? error.message : '朗读失败');
+    } finally {
+      if (token === ttsUi.token) {
+        ttsUi.playingKey = null;
+        ttsUi.phase = 'idle';
+        syncReadButtons();
+      }
+    }
+  }
+
+  function toggleReadBlock(key, markdownText) {
+    if (ttsUi.playingKey === key && ttsUi.phase !== 'idle') {
+      stopReadAloud();
+      return;
+    }
+    void startReadAloud(key, markdownText);
+  }
+
+  function maybeAutoReadLastReply() {
+    if (!ttsUi.status || !ttsUi.status.autoRead) return;
+    const cur = state.current;
+    if (!cur || !Array.isArray(cur.events)) return;
+    const blocks = buildBlocks(cur.events);
+    for (let i = blocks.length - 1; i >= 0; i--) {
+      const block = blocks[i];
+      if (block.kind === 'assistant' && block.text && block.text.trim()) {
+        const turnKey = cur.id + ':' + block.key;
+        if (ttsUi.lastAutoKey === turnKey) return;
+        ttsUi.lastAutoKey = turnKey;
+        void startReadAloud(block.key, block.text);
+        return;
+      }
+    }
+  }
+
+  function renderTtsSettings() {
+    const select = $('tts-voice-select');
+    const checkbox = $('tts-auto-read');
+    if (!select || !checkbox) return;
+    const voices = ttsUi.status && Array.isArray(ttsUi.status.voices) && ttsUi.status.voices.length
+      ? ttsUi.status.voices
+      : [
+          { id: 'zh-CN-YunjianNeural', name: '云健（浑厚解说）' },
+          { id: 'zh-CN-YunxiNeural', name: '云希（年轻男声）' },
+        ];
+    select.replaceChildren();
+    for (const voice of voices) {
+      const option = el('option', '', voice.name || voice.id);
+      option.value = voice.id;
+      select.append(option);
+    }
+    const voice = (ttsUi.status && ttsUi.status.voice) || voices[0].id;
+    select.value = voice;
+    checkbox.checked = !!(ttsUi.status && ttsUi.status.autoRead);
+    ttsUi.editBaseline = { autoRead: checkbox.checked, voice: select.value };
+  }
+
+  function ttsSettingsPatch() {
+    const base = ttsUi.editBaseline || { autoRead: false, voice: '' };
+    const autoRead = !!$('tts-auto-read').checked;
+    const voice = $('tts-voice-select').value;
+    const patch = {};
+    if (autoRead !== base.autoRead) patch.autoRead = autoRead;
+    if (voice && voice !== base.voice) patch.voice = voice;
+    return patch;
   }
 
   async function cancelTurn() {

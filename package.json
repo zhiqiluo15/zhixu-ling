@@ -23,6 +23,7 @@
     "package": "node scripts/build-installer.mjs"
   },
   "dependencies": {
+    "msedge-tts": "^2.1.1",
     "sherpa-onnx-node": "^2.0.4",
     "ws": "^8.18.0"
   },

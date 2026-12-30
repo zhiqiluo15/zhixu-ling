@@ -125,6 +125,9 @@ export type ClientMessage =
   | { type: 'capabilities.toolGuide'; reqId?: string; server: string }
   | { type: 'speech.status'; reqId?: string }
   | { type: 'speech.transcribe'; reqId?: string; audioBase64: string }
+  | { type: 'speech.synthesize'; reqId?: string; text: string; voice?: string }
+  | { type: 'tts.status'; reqId?: string }
+  | { type: 'tts.configure'; reqId?: string; autoRead?: boolean; voice?: string }
   | {
       type: 'knowledge.configure'
       reqId?: string

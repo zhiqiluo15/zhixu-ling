@@ -20,6 +20,8 @@
   "rawLog": "off",
   "mcpServers": [],
   "speechModelDir": "models/asr/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17",
+  "ttsVoice": "zh-CN-YunjianNeural",
+  "ttsAutoRead": false,
   "identity": true,
   "location": false,
   "locationContext": false,

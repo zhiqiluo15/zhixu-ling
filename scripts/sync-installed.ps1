@@ -1,5 +1,5 @@
 ﻿# 开发期增量同步：把仓库当前运行文件同步到已安装的目录，免去完整打包。
-# 不改版本号、不复制 dsh-tools/runtime/node/runtime-node_modules、不生成 zip/校验文件（D62 起额外镜像语音依赖 sherpa-onnx-node / sherpa-onnx-win-x64 到应用 node_modules）。
+# 不改版本号、不复制 dsh-tools/runtime/node/runtime-node_modules、不生成 zip/校验文件（D62/D63 起额外镜像生产依赖 node_modules，由 scripts\prod-deps.mjs 从 lock 计算）。
 # 用法：powershell -NoProfile -ExecutionPolicy Bypass -File scripts\sync-installed.ps1 [-NoBuild] [-Restart] [-InstallDir <dir>]
 param(
     [string]$InstallDir = '',
@@ -25,6 +25,25 @@ if (-not (Test-Path -LiteralPath (Join-Path $repo 'src\main.ts'))) {
 $InstallDir = [System.IO.Path]::GetFullPath($InstallDir)
 if (-not (Test-Path -LiteralPath (Join-Path $InstallDir 'zhixu-ling.exe'))) {
     throw "未找到已安装的智序之灵（$InstallDir）；请先用发布包的 install.ps1 安装一次。"
+}
+
+function Sync-ProdNodeModules {
+    param([string]$RepoRoot, [string]$InstallRoot)
+    $prodDepsScript = Join-Path $RepoRoot 'scripts\prod-deps.mjs'
+    if (-not (Test-Path -LiteralPath $prodDepsScript)) { return }
+    $lines = @(& node $prodDepsScript 2>$null)
+    if ($LASTEXITCODE -ne 0) { return }
+    foreach ($line in $lines) {
+        $pkg = ("$line").Trim()
+        if (-not $pkg) { continue }
+        $src = Join-Path $RepoRoot $pkg
+        if (-not (Test-Path -LiteralPath $src)) { continue }
+        $dst = Join-Path $InstallRoot $pkg
+        $parent = Split-Path -Parent $dst
+        if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Force $parent | Out-Null }
+        & robocopy $src $dst /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:1 | Out-Null
+        if ($LASTEXITCODE -ge 8) { throw "复制 $pkg 失败（robocopy 退出码 $LASTEXITCODE）" }
+    }
 }
 
 if (-not $UserRoot) {
@@ -150,15 +169,7 @@ if ($GatewayOnly) {
         & robocopy $src $dst /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:1 | Out-Null
         if ($LASTEXITCODE -ge 8) { throw "复制 $dir 失败（robocopy 退出码 $LASTEXITCODE）" }
     }
-    foreach ($pkg in @('sherpa-onnx-node', 'sherpa-onnx-win-x64')) {
-        $src = Join-Path $repo "node_modules\$pkg"
-        if (-not (Test-Path -LiteralPath $src)) { continue }
-        $dst = Join-Path $InstallDir "node_modules\$pkg"
-        $parent = Split-Path -Parent $dst
-        if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Force $parent | Out-Null }
-        & robocopy $src $dst /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:1 | Out-Null
-        if ($LASTEXITCODE -ge 8) { throw "复制 node_modules\$pkg 失败（robocopy 退出码 $LASTEXITCODE）" }
-    }
+    Sync-ProdNodeModules -RepoRoot $repo -InstallRoot $InstallDir
 
     $manifestScript = Join-Path $repo 'scripts\install-manifest.mjs'
     & node $manifestScript build $InstallDir | Out-Host
@@ -304,15 +315,7 @@ foreach ($dir in @('src', 'web', 'docs', 'scripts')) {
     & robocopy $src $dst /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:1 | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "复制 $dir 失败（robocopy 退出码 $LASTEXITCODE）" }
 }
-foreach ($pkg in @('sherpa-onnx-node', 'sherpa-onnx-win-x64')) {
-    $src = Join-Path $repo "node_modules\$pkg"
-    if (-not (Test-Path -LiteralPath $src)) { continue }
-    $dst = Join-Path $InstallDir "node_modules\$pkg"
-    $parent = Split-Path -Parent $dst
-    if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Force $parent | Out-Null }
-    & robocopy $src $dst /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:1 | Out-Null
-    if ($LASTEXITCODE -ge 8) { throw "复制 node_modules\$pkg 失败（robocopy 退出码 $LASTEXITCODE）" }
-}
+Sync-ProdNodeModules -RepoRoot $repo -InstallRoot $InstallDir
 
 $manifestScript = Join-Path $repo 'scripts\install-manifest.mjs'
 if (Test-Path -LiteralPath $manifestScript) {

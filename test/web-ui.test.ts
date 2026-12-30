@@ -8,6 +8,7 @@ import { JSDOM } from 'jsdom'
 import WebSocket from 'ws'
 import { beijingDate } from '../src/usage.ts'
 import { SpeechService, type OfflineRecognizerLike } from '../src/speech.ts'
+import { TtsService } from '../src/tts.ts'
 import { startGateway, TestClient, fakeMcpServerDeclaration, ONE_PIXEL_PNG_BASE64, type TestEnv } from './helpers.ts'
 
 function fetchPage(port: number): Promise<string> {
@@ -2107,5 +2108,136 @@ test('语音输入：本地模型缺失时点击麦克风提示原因且不进�
   } finally {
     page.close()
     await env.cleanup()
+  }
+})
+
+function fakeMp3Base64(seed = 1): string {
+  const buf = Buffer.alloc(320, seed)
+  buf[0] = 0xff
+  buf[1] = 0xfb
+  buf[2] = 0x90
+  buf[3] = 0x64
+  return buf.toString('base64')
+}
+
+function installFakeAudio(window: JSDOM['window']): { audios: Array<{ src: string; paused: boolean; onended: (() => void) | null }> } {
+  const state = { counter: 0, seq: 0 }
+  const audios: Array<{ src: string; paused: boolean; onended: (() => void) | null }> = []
+  class FakeAudio {
+    src: string
+    paused = true
+    onended: (() => void) | null = null
+    onerror: (() => void) | null = null
+    constructor(src: string) {
+      this.src = src
+      audios.push(this)
+    }
+    play(): Promise<void> {
+      this.paused = false
+      return Promise.resolve()
+    }
+    pause(): void {
+      this.paused = true
+    }
+    finish(): void {
+      if (typeof this.onended === 'function') this.onended()
+    }
+  }
+  ;(window as unknown as { Audio: typeof FakeAudio }).Audio = FakeAudio
+  window.URL.createObjectURL = () => `blob:fake-${++state.counter}`
+  window.URL.revokeObjectURL = () => {}
+  ;(window as unknown as { __fakeAudios: typeof audios }).__fakeAudios = audios
+  void state.seq
+  return { audios }
+}
+
+async function createSessionViaUi(window: JSDOM['window'], workspace: string): Promise<void> {
+  byId<HTMLInputElement>(window, 'workspace-input').value = workspace
+  byId<HTMLButtonElement>(window, 'create-btn').click()
+  await waitFor(() => byId(window, 'session-title').textContent !== '未选择会话', 'new session selected')
+}
+
+test('对话朗读：回复气泡朗读按钮播放/停止，设置保存音色与自动朗读并自动朗读下一轮回复', async () => {
+  const cacheDir = mkdtempSync(join(tmpdir(), 'zhixu-ling-web-tts-'))
+  const synthCalls: Array<{ text: string; voice: string }> = []
+  const tts = new TtsService({
+    cacheDir,
+    synthesize: async (text, voice) => {
+      synthCalls.push({ text, voice })
+      return Buffer.from(fakeMp3Base64(synthCalls.length), 'base64')
+    },
+  })
+  const env = await startGateway({}, { tts, fetchBalances: async () => ({ balances: [], fetchedAt: 1 }) })
+  const page = await openPage(env, window => {
+    installFakeAudio(window)
+  })
+  try {
+    const window = page.window
+    await waitFor(() => byId(window, 'conn-dot').classList.contains('online'), 'gateway connected')
+    await createSessionViaUi(window, env.workspace)
+    byId<HTMLTextAreaElement>(window, 'prompt-input').value = 'ECHO 朗读测试'
+    byId<HTMLButtonElement>(window, 'send-btn').click()
+    await waitFor(
+      () => window.document.querySelector('#transcript .msg.assistant .msg-read'),
+      'assistant reply has read button',
+    )
+    const audios = (window as unknown as {
+      __fakeAudios: Array<{ src: string; paused: boolean; finish: () => void }>
+    }).__fakeAudios
+
+    // 点击朗读 → 请求 speech.synthesize → 播放中按钮显示「停止」→ 音频结束后复位
+    const readBtn = window.document.querySelector<HTMLButtonElement>('#transcript .msg.assistant .msg-read')
+    assert.ok(readBtn)
+    assert.equal(readBtn.textContent, '朗读')
+    readBtn.click()
+    await waitFor(() => synthCalls.length === 1, 'speech.synthesize requested')
+    assert.match(synthCalls[0].text, /朗读测试/)
+    assert.equal(synthCalls[0].voice, 'zh-CN-YunjianNeural')
+    await waitFor(() => audios.length === 1, 'audio element constructed')
+    await waitFor(() => readBtn.textContent === '停止', 'read button switches to stop while playing')
+    audios[0].finish()
+    await waitFor(() => readBtn.textContent === '朗读', 'read button resets after playback ends')
+
+    // 再次播放并在中途点「停止」立即中断
+    readBtn.click()
+    await waitFor(() => audios.length === 2, 'second playback started')
+    await waitFor(() => readBtn.textContent === '停止', 'second playback shows stop')
+    readBtn.click()
+    await waitFor(() => readBtn.textContent === '朗读', 'stop button cancels playback')
+    assert.equal(audios[1].paused, true, 'audio paused on stop')
+
+    // 设置：默认自动朗读关；改音色并勾选自动朗读 → tts.configure 落盘
+    byId<HTMLButtonElement>(window, 'settings-btn').click()
+    await waitFor(
+      () => byId<HTMLSelectElement>(window, 'tts-voice-select').options.length === 2,
+      'tts voice options populated',
+    )
+    assert.equal(byId<HTMLInputElement>(window, 'tts-auto-read').checked, false)
+    byId<HTMLSelectElement>(window, 'tts-voice-select').value = 'zh-CN-YunxiNeural'
+    byId<HTMLInputElement>(window, 'tts-auto-read').checked = true
+    byId<HTMLButtonElement>(window, 'settings-save').click()
+    await waitFor(
+      () => existsSync(join(env.dir, 'absent-config.json'))
+        && JSON.parse(readFileSync(join(env.dir, 'absent-config.json'), 'utf8')).ttsAutoRead === true,
+      'tts settings persisted',
+    )
+    const saved = JSON.parse(readFileSync(join(env.dir, 'absent-config.json'), 'utf8')) as Record<string, unknown>
+    assert.equal(saved.ttsVoice, 'zh-CN-YunxiNeural')
+    await waitFor(() => byId(window, 'settings-layer').hidden, 'settings modal closed')
+
+    // 下一轮回复自动朗读（无需点击），并使用新音色
+    byId<HTMLTextAreaElement>(window, 'prompt-input').value = 'ECHO 自动朗读一句'
+    byId<HTMLButtonElement>(window, 'send-btn').click()
+    await waitFor(
+      () => synthCalls.length === 2,
+      'auto read synthesizes next reply without clicking',
+    )
+    assert.equal(synthCalls[1].voice, 'zh-CN-YunxiNeural')
+    assert.match(synthCalls[1].text, /自动朗读一句/)
+    await waitFor(() => audios.length === 3, 'auto read plays audio')
+  } finally {
+    page.close()
+    await env.cleanup()
+    rmSync(cacheDir, { recursive: true, force: true })
   }
 })
