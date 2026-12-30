@@ -2248,8 +2248,11 @@
       const data = await request('workspace.read', { sessionId, path: relPath });
       if (token !== state.previewToken) return;
       state.previewData = data;
-      pathEl.textContent = data.path + ' · ' + formatBytes(data.size)
-        + (data.truncated ? ' · 仅预览前 256 KB' : '');
+      // D60：音视频走完整文件的签名流式播放，不存在「只读到 256KB」，头部不给文本截断提示。
+      const previewHint = data.media
+        ? ' · 在线播放（支持进度拖动）'
+        : (data.truncated ? ' · 仅预览前 256 KB' : '');
+      pathEl.textContent = data.path + ' · ' + formatBytes(data.size) + previewHint;
       $('preview-mode-btn').textContent = '源码';
       renderPreviewContent();
       updatePreviewActions();
