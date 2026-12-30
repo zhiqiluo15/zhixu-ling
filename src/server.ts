@@ -42,12 +42,14 @@ import {
   createWorkspaceEntry,
   deleteWorkspaceEntry,
   listWorkspaceDirectory,
+  mediaPreviewKind,
   readWorkspaceFile,
   renameWorkspaceEntry,
   resolveWorkspaceFile,
   writeWorkspaceFile,
   WorkspaceFilesError,
 } from './workspace-files.ts'
+import { MediaTokenVault, serveLocalMedia } from './media-stream.ts'
 import { MODEL_ID_ALIASES } from './model-options.ts'
 import { resolveAppVersion } from './version.ts'
 import {
@@ -502,10 +504,14 @@ export async function createGateway(
       'content-security-policy':
         `default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; ` +
         `connect-src 'self' ws://127.0.0.1:* ws://localhost:*; img-src 'self' data:; ` +
+        `media-src 'self' blob:; ` +
         `style-src 'self' 'nonce-${nonce}'; script-src 'self' 'nonce-${nonce}'; frame-ancestors 'none'`,
     })
     res.end(html)
   }
+
+  // D60：音视频签名流式播放令牌库（WS media.sign 签发，/local-media 校验）。
+  const mediaTokens = new MediaTokenVault()
 
   const server = createServer((req, res) => {
     if (!requestAllowed(req)) {
@@ -590,6 +596,10 @@ export async function createGateway(
         const status = code === 'session_not_found' ? 404 : code === 'bad_title' || code === 'bad_query' ? 400 : 500
         sendJson(res, status, { ok: false, error: { code: code ?? 'export_failed', message: error instanceof Error ? error.message : String(error) } })
       }
+      return
+    }
+    if (url.pathname === '/local-media') {
+      serveLocalMedia(req, res, url, mediaTokens)
       return
     }
     if (url.pathname === '/health') {
@@ -1194,7 +1204,8 @@ export async function createGateway(
         case 'workspace.create':
         case 'workspace.rename':
         case 'workspace.delete':
-        case 'workspace.reveal': {
+        case 'workspace.reveal':
+        case 'media.sign': {
           const sessionId = msg.sessionId
           if (typeof sessionId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(sessionId)) {
             throw new ShellError('bad_request', 'invalid session id')
@@ -1230,6 +1241,14 @@ export async function createGateway(
               const absPath = resolveWorkspaceFile(meta.workspace, msg.path)
               const revealed = revealPathInExplorer(absPath)
               data = { revealed, path: msg.path.replaceAll('\\', '/') }
+            } else if (msg.type === 'media.sign') {
+              // D60：为工作区内音视频签发短期 loopback 流式 URL（边界/存在性由 resolveWorkspaceFile 保证）。
+              if (typeof msg.path !== 'string') throw new ShellError('bad_request', 'invalid media sign payload')
+              const absPath = resolveWorkspaceFile(meta.workspace, msg.path)
+              const kind = mediaPreviewKind(absPath)
+              if (!kind) throw new ShellError('bad_request', '仅支持音频/视频媒体文件')
+              const mtoken = mediaTokens.issue(absPath)
+              data = { url: `/local-media?mtoken=${mtoken}`, kind, path: msg.path.replaceAll('\\', '/') }
             } else {
               if (typeof msg.path !== 'string') throw new ShellError('bad_request', 'invalid delete payload')
               data = deleteWorkspaceEntry(meta.workspace, msg.path, { recursive: msg.recursive === true })
@@ -1259,6 +1278,23 @@ export async function createGateway(
           if (imageStat.size > 10 * 1024 * 1024) throw new ShellError('file_too_large', '图片超过 10 MB')
           const revealed = revealPathInExplorer(rawPath)
           sendTo(client, { type: 'result', reqId, ok: true, data: { revealed, path: rawPath } })
+          return
+        }
+        case 'localFile.revealMedia': {
+          // D60：工作区外的音视频/图片路径芯片：严格白名单校验后只在资源管理器定位，不读内容、不执行关联。
+          const rawPath = typeof msg.path === 'string' ? msg.path.trim() : ''
+          if (!/^[A-Za-z]:[\\/]/.test(rawPath)) throw new ShellError('bad_request', '仅支持本机绝对路径媒体')
+          const kind = mediaPreviewKind(rawPath) ?? (['.png', '.jpg', '.jpeg', '.gif', '.webp'].includes(extname(rawPath).toLowerCase()) ? 'image' : null)
+          if (!kind) throw new ShellError('bad_request', '仅支持图片/音频/视频媒体文件')
+          let mediaStat
+          try {
+            mediaStat = statSync(rawPath)
+          } catch {
+            throw new ShellError('not_found', '媒体文件不存在')
+          }
+          if (!mediaStat.isFile()) throw new ShellError('bad_request', '目标不是文件')
+          const revealed = revealPathInExplorer(rawPath)
+          sendTo(client, { type: 'result', reqId, ok: true, data: { revealed, path: rawPath, kind } })
           return
         }
         case 'fs.pickDirectory': {

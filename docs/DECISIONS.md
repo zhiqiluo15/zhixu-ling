@@ -592,3 +592,13 @@
 - **决定**：`MCP_SERVER_CATALOG.zhijue.displayName` 固定为 `智觉`（原为 `智觉 · 视频生产`）；对外门面首句的「AI 视频生产层」改为「AI 视听内容生产层」（智灵快照 README 与智觉开源模板同步）。
 - **理由（用户原话）**：「这个视频生产去掉」「就是已经全能了，视频生产就多余写出来了」。D57 后豆包技能矩阵（生图/视频/音乐/后期）+ 自研确定性视频流水线已构成覆盖视觉听觉的完整能力，展示名再窄化为「视频生产」既多余又与「全能视听层」的产品定义冲突。定位信息不丢失：卡片 tagline、`zhijue_guide` 说明书、智觉 `docs/VISION.md` §1/§3.2 承担完整边界；displayName 只做短标签。
 - **边界（不做什么）**：不删除任何视频/渲染/配音能力与 `zhijue_render/job` 工具；不改 eval 基线夹具（`a1-unsourced-claims.json` 等历史评测输入里的旧措辞是被测数据）；不改写历史 CHANGELOG/Obsidian 记录；tagline 中「生产讲解视频」等事实描述保留。所有出现点由 catalog 单一数据源驱动（卡片标题、说明书弹窗、sage handoff 种子、brief），web 无硬编码，故无前端逻辑改动。
+
+### D60 统一媒体层：签名 loopback 流式端点 + 音视频芯片/播放器（2026-12-30，全模态路线图 D60）
+
+- **背景**：路线图（Obsidian《2026-12-30 全模态Agent路线图-D60起.md》）把 D60 定为首个里程碑——D56 只解决了图片可见，音频/视频在文件树仍是「二进制不支持预览」，D61 音乐工具与 D62/D63 语音回路都需要浏览器原生 `<audio>/<video>` 承载。
+- **关键取舍：为什么新增 HTTP 媒体端点而不是复用 WS/base64 或 `workspace.read`**：① 音视频可达数十~数百 MB，base64 经 WS 会放大 ~33% 并撑爆消息/事件/内存（D56 图片 10MB 上限是受限特例）；② 浏览器 `<audio>/<video>` 拖拽进度依赖 HTTP `Range`（206 + `Content-Range`），WS 无法表达；③ 因此新增同端口 HTTP 路由 `GET /local-media` 做文件流式输出，控制面（签名）仍走已鉴权 WS `media.sign`。
+- **安全模型（不引入任意文件读取）**：令牌由 WS 鉴权会话在 `resolveWorkspaceFile()` 工作区边界 + 存在性 + `mediaPreviewKind` 扩展名白名单通过后签发；`MediaTokenVault` 存内存 Map，24 字节 `randomBytes` 不可猜、**绑定单个绝对路径**（令牌不能换文件）、TTL 2h、过期惰性删除、网关重启即失效；HTTP 侧复用既有 `requestAllowed` 的 loopback Host 白名单（防 DNS rebinding），再校验令牌 + MIME 白名单，响应 `X-Content-Type-Options: nosniff`/`Cache-Control: no-store`。工作区外的媒体路径芯片不做流式读取，只走 `localFile.revealMedia` 在资源管理器定位（与 D58 图片同口径）。
+- **`workspace.read` 媒体判定顺序**：音视频扩展名**优先**于 `looksBinary`——测试夹具/真实媒体头可能缺少 NUL 字节密度，按字节启发式会误判为文本；媒体文件本就不应进文本编辑器，故扩展名白名单命中即返回 `{binary:true, media:{kind}}` 且不读全量到响应。
+- **前端形态**：路径芯片复用 D58 图片芯片的 `localPathShape` 路径形态校验，新增 `.md-media-path`（音=绿/视=紫徽章）；预览弹窗复用 `#preview-layer`，`mountSignedMedia()` 统一挂载带签名 URL 的原生播放器（autoplay、controls、nodownload），并以 `previewToken` 防止快速切换时旧请求覆盖；工具结果侧 `extractToolAudios/Videos` 兼容 MCP 扁平与 ACP 嵌套两种 content block，为 D61 `zhijue_music` 返回 `{type:'audio'}` 预埋渲染（当前无真实音频工具，jsdom 用构造 block 覆盖）。
+- **不做什么**：不做媒体转码/缩略图/波形（播放原文件即可，浏览器不支持的 mkv/flac 等格式留给系统播放器/reveal）；不做媒体库/播放列表/弹幕；不把媒体字节写进 events.jsonl、SQLite 或 git；不做云端媒体鉴权（纯本机单用户）。
+- **验证**：gateway 用例覆盖 200 全量字节一致、206 区间/suffix、坏令牌 403、非媒体/越界拒绝、revealMedia 白名单；web-ui 用例覆盖提取器、芯片→签名播放器、文件树媒体分支；typecheck 0、310/310、门禁 10/10。真机播放证据在部署后用本机真实 mp3/mp4 浏览器验收（jsdom 不验证解码/发声）。

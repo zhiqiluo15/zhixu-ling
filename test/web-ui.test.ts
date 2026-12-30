@@ -1247,6 +1247,8 @@ test('file tree creates, edits, renames and deletes workspace entries', async ()
   const env = await startGateway()
   writeFileSync(join(env.workspace, 'edit.txt'), 'old text\n')
   writeFileSync(join(env.workspace, 'shot.png'), Buffer.from(ONE_PIXEL_PNG_BASE64, 'base64'))
+  writeFileSync(join(env.workspace, 'tone.mp3'), Buffer.concat([Buffer.from('ID3\u0004\u0000\u0000\u0000\u0000', 'binary'), Buffer.alloc(512, 7)]))
+  writeFileSync(join(env.workspace, 'clip.mp4'), Buffer.concat([Buffer.from([0, 0, 0, 24, 102, 116, 121, 112]), Buffer.alloc(512, 8)]))
   process.env.ZHIXU_LING_NO_SHELL = '1'
   const page = await openPage(env)
   const { window } = page
@@ -1431,6 +1433,65 @@ test('file tree creates, edits, renames and deletes workspace entries', async ()
     assert.ok(plainHost.querySelector('code'))
     mdHost.remove()
     plainHost.remove()
+
+    // D60：工具 audio/video block 提取（MCP 扁平与 ACP 嵌套两种形态，错误 mime 拒绝）。
+    const audioExtractor = window.ZhixuLingUI.extractToolAudios
+    const videoExtractor = window.ZhixuLingUI.extractToolVideos
+    const audios = audioExtractor([
+      { type: 'content', content: { type: 'audio', mimeType: 'audio/mpeg', data: Buffer.alloc(128, 3).toString('base64') } },
+      { type: 'audio', mimeType: 'audio/wav', data: Buffer.alloc(128, 4).toString('base64') },
+      { type: 'audio', mimeType: 'image/png', data: 'x' },
+    ])
+    assert.equal(audios.length, 2)
+    assert.match(audios[0].src, /^data:audio\/mpeg;base64,/)
+    const videos = videoExtractor([
+      { type: 'video', mimeType: 'video/mp4', data: Buffer.alloc(128, 5).toString('base64') },
+    ])
+    assert.equal(videos.length, 1)
+    assert.match(videos[0].src, /^data:video\/mp4;base64,/)
+
+    // D60：Markdown 音频路径芯片 → media.sign → <audio> 播放器（src 为签名 loopback URL）。
+    const audioHost = window.document.createElement('div')
+    window.document.body.append(audioHost)
+    audioHost.append(window.ZhixuLingUI.markdownToFragment('配乐：`' + join(env.workspace, 'tone.mp3') + '`'))
+    const audioChip = audioHost.querySelector<HTMLButtonElement>('button.md-media-path[data-kind="audio"]')
+    assert.ok(audioChip, 'audio inline-code rendered as media chip')
+    audioChip.click()
+    const audioPlayer = await waitFor(
+      () => window.document.querySelector<HTMLAudioElement>('#preview-body audio.preview-media-audio[src*="/local-media?mtoken="]'),
+      'audio chip opens signed audio player',
+    )
+    assert.match(audioPlayer.src, /^http:\/\/127\.0\.0\.1:\d+\/local-media\?mtoken=/)
+    byId<HTMLButtonElement>(window, 'preview-close').click()
+    await waitFor(() => byId(window, 'preview-layer').hidden, 'preview closed after audio chip')
+
+    // D60：视频芯片 → <video> 播放器。
+    const videoHost = window.document.createElement('div')
+    window.document.body.append(videoHost)
+    videoHost.append(window.ZhixuLingUI.markdownToFragment('片段：`' + join(env.workspace, 'clip.mp4') + '`'))
+    const videoChip = videoHost.querySelector<HTMLButtonElement>('button.md-media-path[data-kind="video"]')
+    assert.ok(videoChip, 'video inline-code rendered as media chip')
+    videoChip.click()
+    await waitFor(
+      () => window.document.querySelector<HTMLVideoElement>('#preview-body video.preview-media-video[src*="/local-media?mtoken="]'),
+      'video chip opens signed video player',
+    )
+    byId<HTMLButtonElement>(window, 'preview-close').click()
+    await waitFor(() => byId(window, 'preview-layer').hidden, 'preview closed after video chip')
+
+    // D60：文件树点击音视频走 workspace.read 的 media 提示分支并挂载同一播放器。
+    const treeAudioNode = await waitFor(
+      () => window.document.querySelector<HTMLElement>('.file-node[data-path="tone.mp3"]'),
+      'tone.mp3 rendered in file tree',
+    )
+    treeAudioNode.querySelector<HTMLButtonElement>('button.file-row')?.click()
+    await waitFor(
+      () => window.document.querySelector('#preview-body audio.preview-media-audio'),
+      'file-tree audio opens player via media hint',
+    )
+    byId<HTMLButtonElement>(window, 'preview-close').click()
+    audioHost.remove()
+    videoHost.remove()
   } finally {
     page.close()
     await env.cleanup()

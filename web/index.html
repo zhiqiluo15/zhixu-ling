@@ -409,6 +409,37 @@
   .md-img-path code {
     background: transparent; padding: 0; color: inherit; font-family: var(--mono); font-size: .92em;
   }
+  /* D60：音视频路径芯片（与图片芯片同体系，徽章按模态分色） */
+  .md-media-path {
+    display: inline-flex; align-items: center; gap: 5px; margin: 0 2px; padding: 1px 9px 1px 3px;
+    border: 1px solid var(--accent-line); background: var(--accent-soft); color: var(--accent);
+    border-radius: 9px; font: inherit; line-height: 1.5; cursor: pointer; vertical-align: baseline;
+    transition: border-color .15s ease, background .15s ease, transform .12s ease;
+  }
+  .md-media-path:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .md-media-path:active { transform: translateY(0); }
+  .md-media-badge {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px;
+    padding: 0 5px; border-radius: 6px; color: #fff; font-size: 10.5px; font-weight: 650;
+  }
+  .md-media-path[data-kind="audio"] .md-media-badge { background: #2f8f6b; }
+  .md-media-path[data-kind="video"] .md-media-badge { background: #7a5af8; }
+  .md-media-path code {
+    background: transparent; padding: 0; color: inherit; font-family: var(--mono); font-size: .92em;
+  }
+  /* D60：预览弹窗与工具卡内的音视频播放器 */
+  .preview-media-audio { display: block; width: min(560px, 92%); margin: 26px auto; }
+  .preview-media-video {
+    display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; border-radius: 10px;
+    background: #000; box-shadow: var(--shadow-float);
+  }
+  .tool-audios { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+  .tool-audios audio { width: 100%; max-width: 520px; height: 36px; }
+  .tool-videos { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+  .tool-videos video {
+    display: block; max-width: 100%; max-height: 300px; border-radius: 10px;
+    border: 1px solid var(--hairline); background: #000;
+  }
   .bubble.md .md-pre {
     margin: 10px 0; padding: 10px 12px; border-radius: 10px; background: var(--code-bg);
     border: 1px solid var(--hairline); overflow: auto; white-space: pre;
@@ -2160,6 +2191,9 @@
         img.src = 'data:' + data.image.mediaType + ';base64,' + data.image.dataBase64;
         img.addEventListener('click', () => openImageLightbox(img.src, data.path));
         body.replaceChildren(img);
+      } else if (data.media && (data.media.kind === 'audio' || data.media.kind === 'video')) {
+        // D60：音视频不内联，走 media.sign 的 loopback 流式 URL（支持 Range 拖拽）。
+        void mountSignedMedia(body, state.previewSessionId || state.currentId, data.path, data.media.kind, state.previewToken);
       } else {
         body.replaceChildren(el('div', 'preview-note', data.size > 10 * 1024 * 1024
           ? '图片超过 10 MB，无法在此预览；可点右上角「在文件夹中显示」用系统看图器打开。'
@@ -2330,6 +2364,70 @@
     } catch (error) {
       toast('无法定位图片：' + (error && error.message ? error.message : String(error)));
     }
+  }
+
+  /** D60：向容器挂载签名流式播放器（供预览弹窗与芯片复用）。token 非空时做过期守卫。 */
+  async function mountSignedMedia(container, sessionId, relPath, kind, token) {
+    container.replaceChildren(el('div', 'preview-note', kind === 'audio' ? '正在准备音频…' : '正在准备视频…'));
+    let signed;
+    try {
+      signed = await request('media.sign', { sessionId, path: relPath });
+    } catch (error) {
+      if (token && token !== state.previewToken) return;
+      container.replaceChildren(el('div', 'preview-note', '无法播放：' + (error && error.message ? error.message : String(error))));
+      return;
+    }
+    if (token && token !== state.previewToken) return;
+    const src = signed.url;
+    const player = kind === 'audio'
+      ? Object.assign(document.createElement('audio'), { controls: true, autoplay: true, src, className: 'preview-media-audio' })
+      : Object.assign(document.createElement('video'), { controls: true, autoplay: true, src, className: 'preview-media-video' });
+    player.setAttribute('controlslist', 'nodownload');
+    container.replaceChildren(player);
+  }
+
+  /** D60：音视频路径芯片点击——工作区内直接开预览播放，区外走资源管理器定位。 */
+  async function openMediaPathChip(rawPath, kindHint) {
+    const raw = String(rawPath || '').trim();
+    if (!raw) return;
+    const kind = kindHint || (/\.(mp3|wav|ogg|opus|m4a|aac|flac)$/i.test(raw) ? 'audio' : 'video');
+    const sessionId = state.currentId;
+    const ws = currentWorkspace();
+    const norm = raw.replaceAll('\\', '/');
+    const isAbs = /^[A-Za-z]:\//.test(norm);
+    if (sessionId && ws) {
+      const root = String(ws).replaceAll('\\', '/').replace(/\/+$/, '');
+      let rel = null;
+      if (!isAbs) rel = norm.replace(/^\.\//, '');
+      else if (root && norm.toLowerCase().startsWith(root.toLowerCase() + '/')) rel = norm.slice(root.length + 1);
+      if (rel) {
+        await openMediaPreview(sessionId, rel, kind);
+        return;
+      }
+    }
+    try {
+      const result = await request('localFile.revealMedia', { path: raw });
+      toast(result.revealed ? '已在资源管理器中定位媒体文件' : '当前环境不弹出资源管理器');
+    } catch (error) {
+      toast('无法定位媒体：' + (error && error.message ? error.message : String(error)));
+    }
+  }
+
+  /** D60：不经过 workspace.read 直接打开媒体预览弹窗（芯片场景，文件可能未在文件树展开）。 */
+  async function openMediaPreview(sessionId, relPath, kind) {
+    const layer = $('preview-layer');
+    const body = $('preview-body');
+    state.previewData = { path: relPath, binary: true, media: { kind } };
+    state.previewSessionId = sessionId;
+    state.previewRaw = false;
+    state.previewEdit = null;
+    state.previewDirty = false;
+    state.previewSaving = false;
+    $('preview-path').textContent = relPath;
+    layer.hidden = false;
+    const token = ++state.previewToken;
+    updatePreviewActions();
+    await mountSignedMedia(body, sessionId, relPath, kind, token);
   }
 
   function handleMessage(msg) {
@@ -3457,6 +3555,43 @@
     return merged;
   }
 
+  /** D60：提取 MCP/ACP 的 audio/video base64 content block（如 zhijue_music 的音频回传）。 */
+  function extractToolMediaBlocks(content, wanted) {
+    const out = [];
+    const seen = new Set();
+    if (!Array.isArray(content)) return out;
+    for (const item of content) {
+      if (!item || typeof item !== 'object') continue;
+      let block = null;
+      if (item.type === wanted) block = item;
+      else if (item.type === 'content' && item.content && typeof item.content === 'object' && item.content.type === wanted) block = item.content;
+      if (!block || typeof block.data !== 'string' || block.data.length < 64) continue;
+      const fallbackMime = wanted === 'audio' ? 'audio/mpeg' : 'video/mp4';
+      const mime = String(block.mimeType || block.mediaType || fallbackMime).toLowerCase();
+      if (!mime.startsWith(wanted + '/')) continue;
+      const src = 'data:' + mime + ';base64,' + block.data;
+      const key = mime + ':' + block.data.length + ':' + block.data.slice(0, 48);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ mime, src });
+    }
+    return out;
+  }
+
+  const extractToolAudios = content => extractToolMediaBlocks(content, 'audio');
+  const extractToolVideos = content => extractToolMediaBlocks(content, 'video');
+
+  function mergeToolMedia(existing, incoming) {
+    const merged = Array.isArray(existing) ? existing.slice() : [];
+    const seen = new Set(merged.map(m => m.src));
+    for (const media of incoming || []) {
+      if (!media || seen.has(media.src)) continue;
+      seen.add(media.src);
+      merged.push(media);
+    }
+    return merged;
+  }
+
   function formatInput(input) {
     if (input === null || input === undefined) return '';
     let text;
@@ -3469,16 +3604,31 @@
   }
 
   const LOCAL_IMAGE_CODE_RE = /\.(png|jpe?g|gif|webp)$/i;
+  const LOCAL_MEDIA_CODE_RE = /\.(mp3|wav|ogg|opus|m4a|aac|flac|mp4|m4v|webm|mov|mkv)$/i;
+
+  /** 校验 inline-code 整段是否为形态可信的本地路径（Windows 绝对/相对目录/裸文件名）。 */
+  function localPathShape(text, bareExtRe) {
+    if (!text || /^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return false;
+    const isWinAbs = /^[A-Za-z]:[\\/]/.test(text);
+    const isRelPath = !isWinAbs && /^(?:\.\.?[\\/])?(?:[^<>:"|?*\\/]+[\\/])+[^<>:"|?*\\/]+$/.test(text);
+    const isBareFile = !isWinAbs && new RegExp('^[^<>:"|?*\\\\/]+\\.(?:' + bareExtRe + ')$', 'i').test(text);
+    return isWinAbs || isRelPath || isBareFile;
+  }
 
   /** Recognize an inline-code token whose whole content is a local raster image path. */
   function parseLocalImageCode(raw) {
     const text = String(raw || '').trim();
-    if (!text || /^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return null;
-    if (!LOCAL_IMAGE_CODE_RE.test(text)) return null;
-    const isWinAbs = /^[A-Za-z]:[\\/]/.test(text);
-    const isRelPath = !isWinAbs && /^(?:\.\.?[\\/])?(?:[^<>:"|?*\\/]+[\\/])+[^<>:"|?*\\/]+$/.test(text);
-    const isBareFile = !isWinAbs && /^[^<>:"|?*\\/]+\.(png|jpe?g|gif|webp)$/i.test(text);
-    return isWinAbs || isRelPath || isBareFile ? text : null;
+    if (!text || !LOCAL_IMAGE_CODE_RE.test(text)) return null;
+    return localPathShape(text, 'png|jpe?g|gif|webp') ? text : null;
+  }
+
+  /** D60：识别音视频本地路径，返回 { path, kind } 或 null。 */
+  function parseLocalMediaCode(raw) {
+    const text = String(raw || '').trim();
+    if (!text || !LOCAL_MEDIA_CODE_RE.test(text)) return null;
+    if (!localPathShape(text, 'mp3|wav|ogg|opus|m4a|aac|flac|mp4|m4v|webm|mov|mkv')) return null;
+    const kind = /\.(mp3|wav|ogg|opus|m4a|aac|flac)$/i.test(text) ? 'audio' : 'video';
+    return { path: text, kind };
   }
 
   function baseNameOfPath(p) {
@@ -3495,6 +3645,17 @@
     return chip;
   }
 
+  function createLocalMediaChip(rawPath, kind) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'md-media-path';
+    chip.dataset.mediaPath = rawPath;
+    chip.dataset.kind = kind;
+    chip.title = rawPath + (kind === 'audio' ? '（点击在智灵中播放音频）' : '（点击在智灵中播放视频）');
+    chip.append(el('span', 'md-media-badge', kind === 'audio' ? '音' : '视'), el('code', '', baseNameOfPath(rawPath)));
+    return chip;
+  }
+
   function inlineMarkdown(text) {
     const frag = document.createDocumentFragment();
     const pattern = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\n]+\*|\[[^\]]+\]\([^)]+\)|<https?:\/\/[^>\s]+>)/g;
@@ -3506,7 +3667,9 @@
       if (token.startsWith('`')) {
         const codeText = token.slice(1, -1);
         const imagePath = parseLocalImageCode(codeText);
+        const media = imagePath ? null : parseLocalMediaCode(codeText);
         if (imagePath) frag.append(createLocalImageChip(imagePath));
+        else if (media) frag.append(createLocalMediaChip(media.path, media.kind));
         else frag.append(el('code', '', codeText));
       } else if (token.startsWith('**')) {
         const strong = document.createElement('strong');
@@ -3845,7 +4008,7 @@
         const key = 'tool:' + event.toolCallId;
         let block = byKey.get(key);
         if (!block) {
-          block = { key, kind: 'tool', id: event.toolCallId, name: event.name, input: event.input, status: event.status, output: '', images: [], startTs: ts, endTs: isTerminal(event.status) ? ts : null };
+          block = { key, kind: 'tool', id: event.toolCallId, name: event.name, input: event.input, status: event.status, output: '', images: [], audios: [], videos: [], startTs: ts, endTs: isTerminal(event.status) ? ts : null };
           byKey.set(key, block);
           blocks.push(block);
         } else {
@@ -3859,7 +4022,7 @@
         const key = 'tool:' + event.toolCallId;
         let block = byKey.get(key);
         if (!block) {
-          block = { key, kind: 'tool', id: event.toolCallId, name: '（未知工具）', input: null, status: event.status, output: '', images: [], startTs: null, endTs: null };
+          block = { key, kind: 'tool', id: event.toolCallId, name: '（未知工具）', input: null, status: event.status, output: '', images: [], audios: [], videos: [], startTs: null, endTs: null };
           byKey.set(key, block);
           blocks.push(block);
         }
@@ -3869,6 +4032,10 @@
         if (text) block.output = text;
         const images = extractToolImages(event.content);
         if (images.length) block.images = mergeToolImages(block.images, images);
+        const audios = extractToolAudios(event.content);
+        if (audios.length) block.audios = mergeToolMedia(block.audios, audios);
+        const videos = extractToolVideos(event.content);
+        if (videos.length) block.videos = mergeToolMedia(block.videos, videos);
       } else if (event.type === 'note') {
         blocks.push({ key: 'e' + entry.seq, kind: 'note', text: event.text, muted: false });
       } else if (event.type === 'error') {
@@ -4143,9 +4310,12 @@
     if (block.kind === 'tool') {
       const card = document.createElement('details');
       const toolImages = Array.isArray(block.images) ? block.images : [];
-      card.className = 'tool-card ' + (block.status || '') + (toolImages.length ? ' has-images' : '');
-      // Image results are the substantive output (e.g. read_image/preview frames): open those cards by default.
-      if (toolImages.length) card.open = true;
+      const toolAudios = Array.isArray(block.audios) ? block.audios : [];
+      const toolVideos = Array.isArray(block.videos) ? block.videos : [];
+      const hasMedia = toolImages.length || toolAudios.length || toolVideos.length;
+      card.className = 'tool-card ' + (block.status || '') + (hasMedia ? ' has-images' : '');
+      // Media results are the substantive output (read_image/preview frames/music): open those cards by default.
+      if (hasMedia) card.open = true;
       const head = document.createElement('summary');
       head.className = 'tool-head';
       head.append(toolIcon(block.name));
@@ -4189,6 +4359,28 @@
           imageWrap.append(img);
         }
         body.append(imageWrap);
+      }
+      if (toolAudios.length) {
+        const audioWrap = el('div', 'tool-audios');
+        for (const audio of toolAudios.slice(0, 4)) {
+          const player = document.createElement('audio');
+          player.controls = true;
+          player.src = audio.src;
+          player.setAttribute('controlslist', 'nodownload');
+          audioWrap.append(player);
+        }
+        body.append(audioWrap);
+      }
+      if (toolVideos.length) {
+        const videoWrap = el('div', 'tool-videos');
+        for (const video of toolVideos.slice(0, 3)) {
+          const player = document.createElement('video');
+          player.controls = true;
+          player.src = video.src;
+          player.setAttribute('controlslist', 'nodownload');
+          videoWrap.append(player);
+        }
+        body.append(videoWrap);
       }
       card.append(body);
       return card;
@@ -5890,7 +6082,14 @@
     if (event.target === $('image-lightbox')) closeImageLightbox();
   });
   document.addEventListener('click', event => {
-    const chip = event.target.closest && event.target.closest('.md-img-path');
+    if (!event.target.closest) return;
+    const mediaChip = event.target.closest('.md-media-path');
+    if (mediaChip) {
+      event.preventDefault();
+      void openMediaPathChip(mediaChip.dataset.mediaPath || '', mediaChip.dataset.kind);
+      return;
+    }
+    const chip = event.target.closest('.md-img-path');
     if (!chip) return;
     event.preventDefault();
     void openImagePathChip(chip.dataset.imagePath || '');
@@ -6093,6 +6292,8 @@
     toast,
     markdownToFragment,
     extractToolImages,
+    extractToolAudios,
+    extractToolVideos,
     onHello(callback) {
       helloListeners.push(callback);
       if (lastHello) {

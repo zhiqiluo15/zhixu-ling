@@ -71,6 +71,8 @@ export interface WorkspaceFilePreview {
   text?: string
   /** Present for verified raster images small enough to inline as a data URL. */
   image?: { mediaType: string; dataBase64: string }
+  /** D60：音视频只回种类，前端据此走 media.sign 流式播放（不内联字节）。 */
+  media?: { kind: 'audio' | 'video' }
 }
 
 export interface WorkspaceWriteResult {
@@ -266,10 +268,22 @@ export function readWorkspaceFile(
   const slice = buffer.subarray(0, bytesRead)
   const truncated = info.size > bytesRead
   const base = { path: rel, size: info.size, mtimeMs: info.mtimeMs, truncated }
+  // D60：音视频按扩展名优先识别为媒体（不依赖字节密度——真实/夹具音频头都可能缺 NUL），
+  // 不内联 base64（可能很大），仅回种类，前端改走 media.sign 流式播放，也不允许当文本编辑。
+  const media = mediaPreviewKind(rel)
+  if (media) return { ...base, binary: true, media: { kind: media } }
   if (looksBinary(slice)) {
     return { ...base, binary: true }
   }
   return { ...base, binary: false, text: slice.toString('utf8') }
+}
+
+/** D60：可在智灵内流式播放的音视频扩展名；与 media-stream.ts 的 MIME 白名单保持一致。 */
+export function mediaPreviewKind(relPath: string): 'audio' | 'video' | null {
+  const ext = extname(relPath).toLowerCase()
+  if (['.mp3', '.wav', '.ogg', '.opus', '.m4a', '.aac', '.flac'].includes(ext)) return 'audio'
+  if (['.mp4', '.m4v', '.webm', '.mov', '.mkv'].includes(ext)) return 'video'
+  return null
 }
 
 /** Resolve an existing workspace file to an absolute path for shell reveal. */

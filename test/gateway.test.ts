@@ -1097,6 +1097,55 @@ test('workspace.tree and workspace.read expose files inside the session workspac
     assert.equal(revealMissing.ok, false)
     assert.equal(revealMissing.error?.code, 'not_found')
 
+    // D60：音视频媒体提示、media.sign 签名流式 URL、/local-media 全量与 Range、越权/坏类型拒绝。
+    const audioBytes = Buffer.concat([Buffer.from('ID3' + '\u0004\u0000\u0000\u0000\u0000'), Buffer.alloc(2048, 9)])
+    writeFileSync(join(env.workspace, 'src', 'tone.mp3'), audioBytes)
+    const audioRead = await client.request('workspace.read', { sessionId, path: 'src/tone.mp3' })
+    assert.equal(audioRead.ok, true)
+    assert.equal(audioRead.data.binary, true)
+    assert.deepEqual(audioRead.data.media, { kind: 'audio' })
+
+    const signed = await client.request('media.sign', { sessionId, path: 'src/tone.mp3' })
+    assert.equal(signed.ok, true)
+    assert.equal(signed.data.kind, 'audio')
+    assert.match(signed.data.url, /^\/local-media\?mtoken=[0-9a-f]{48}$/)
+
+    const mediaUrl = `${env.gateway.url}${signed.data.url}`
+    const full = await fetch(mediaUrl)
+    assert.equal(full.status, 200)
+    assert.match(full.headers.get('content-type') ?? '', /audio\/mpeg/)
+    assert.equal(full.headers.get('accept-ranges'), 'bytes')
+    assert.equal(Number(full.headers.get('content-length')), audioBytes.length)
+    assert.ok(Buffer.from(await full.arrayBuffer()).equals(audioBytes))
+
+    const ranged = await fetch(mediaUrl, { headers: { Range: 'bytes=0-3' } })
+    assert.equal(ranged.status, 206)
+    assert.equal(ranged.headers.get('content-range'), `bytes 0-3/${audioBytes.length}`)
+    assert.equal(Number(ranged.headers.get('content-length')), 4)
+    assert.ok(Buffer.from(await ranged.arrayBuffer()).equals(audioBytes.subarray(0, 4)))
+
+    const suffix = await fetch(mediaUrl, { headers: { Range: 'bytes=-8' } })
+    assert.equal(suffix.status, 206)
+    assert.equal(Number(suffix.headers.get('content-length')), 8)
+
+    const badToken = await fetch(`${env.gateway.url}/local-media?mtoken=deadbeef`)
+    assert.equal(badToken.status, 403)
+
+    const signText = await client.request('media.sign', { sessionId, path: 'src/hello.txt' })
+    assert.equal(signText.ok, false)
+    assert.equal(signText.error?.code, 'bad_request')
+    const signOutside = await client.request('media.sign', { sessionId, path: '../../outside.mp4' })
+    assert.equal(signOutside.ok, false)
+    assert.equal(signOutside.error?.code, 'path_outside_workspace')
+
+    const revealMedia = await client.request('localFile.revealMedia', { path: join(env.workspace, 'src', 'tone.mp3') })
+    assert.equal(revealMedia.ok, true)
+    assert.equal(revealMedia.data.kind, 'audio')
+    assert.equal(revealMedia.data.revealed, false)
+    const revealMediaBad = await client.request('localFile.revealMedia', { path: join(env.workspace, 'src', 'hello.txt') })
+    assert.equal(revealMediaBad.ok, false)
+    assert.equal(revealMediaBad.error?.code, 'bad_request')
+
     const created = await client.request('workspace.create', { sessionId, path: 'src/new.txt', kind: 'file' })
     assert.equal(created.ok, true)
     const editable = await client.request('workspace.read', { sessionId, path: 'src/new.txt', full: true })
