@@ -12,7 +12,7 @@ import {
   scanSkillCatalog,
   toMcpCapabilityView,
 } from '../src/capabilities.ts'
-import { probeMcpServer } from '../src/mcp-probe.ts'
+import { probeMcpServer, toProductGuideText } from '../src/mcp-probe.ts'
 import type { McpServerDeclaration } from '../src/mcp.ts'
 import { TestClient, fakeMcpServerDeclaration, startGateway } from './helpers.ts'
 
@@ -160,13 +160,12 @@ test('WS capabilities.toolContract/toolGuide：内置静态契约、MCP schema �
     const noTool = await client.request('capabilities.toolContract', {})
     assert.equal(noTool.ok, false)
 
-    // guide：只允许调用目录登记的 guideTool，fake server 返回文本内容。
+    // guide：智觉说明书使用产品侧精简文案，不把创作侧完整导演契约透传到界面。
     const guide = await client.request('capabilities.toolGuide', { server: 'zhijue' })
     assert.equal(guide.ok, true)
     assert.equal(guide.data.tool, 'zhijue_guide')
-    assert.match(guide.data.text, /FAKE_GUIDE_CONTENT/)
-    assert.doesNotMatch(guide.data.text, /TRAE|Trae/)
-    assert.match(guide.data.text, /当前由智灵读取本契约/)
+    assert.match(guide.data.text, /讲解视频、配音字幕、信息图、AI 图片与音乐/)
+    assert.doesNotMatch(guide.data.text, /FAKE_GUIDE_CONTENT|L0–L5|zhijue-director|T:\\mostidea/)
 
     const badGuideServer = await client.request('capabilities.toolGuide', { server: 'not-configured' })
     assert.equal(badGuideServer.ok, false)
@@ -175,6 +174,12 @@ test('WS capabilities.toolContract/toolGuide：内置静态契约、MCP schema �
     client.close()
     await env.cleanup()
   }
+})
+
+test('toProductGuideText 仅做第三方说明书宿主名中性化', () => {
+  const out = toProductGuideText('# FAKE\n\n当前导演宿主是 TRAE + 本契约（内部路径）。\nTRAE')
+  assert.doesNotMatch(out, /TRAE|Trae/)
+  assert.match(out, /当前内容由智灵以只读方式展示/)
 })
 
 test('scanSkillCatalog：对齐 skill-filesystem 根与形态，校验 frontmatter、排除禁用并跨根去重', async () => {

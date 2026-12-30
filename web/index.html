@@ -927,8 +927,7 @@
 
   /* ---------- 能力中心（D51） ---------- */
   .cap-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px; }
-  .cap-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 2px; }
-  .cap-toolbar-hint { font-size: 10.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cap-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 2px; }
   .cap-refresh-btn {
     display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto;
     border: 1px solid var(--hairline-strong); background: var(--control-bg); color: var(--ink-2);
@@ -1145,8 +1144,7 @@
     <div id="pane-capabilities" class="sidebar-pane" hidden>
       <div class="cap-wrap">
         <div class="cap-toolbar">
-          <span class="cap-toolbar-hint">智能体可调用的能力原语 · 展开查看工具与契约</span>
-          <button id="cap-refresh-btn" class="cap-refresh-btn" type="button" title="重新探测已接入插件的握手与工具清单">
+          <button id="cap-refresh-btn" class="cap-refresh-btn" type="button" title="重新检测插件">
             <span class="cap-refresh-glyph" aria-hidden="true">↻</span>检测插件
           </button>
         </div>
@@ -2248,10 +2246,8 @@
       const data = await request('workspace.read', { sessionId, path: relPath });
       if (token !== state.previewToken) return;
       state.previewData = data;
-      // D60：音视频走完整文件的签名流式播放，不存在「只读到 256KB」，头部不给文本截断提示。
-      const previewHint = data.media
-        ? ' · 在线播放（支持进度拖动）'
-        : (data.truncated ? ' · 仅预览前 256 KB' : '');
+      // 音视频直接展示播放器；头部只保留路径与大小，不额外解释播放操作。
+      const previewHint = data.media ? '' : (data.truncated ? ' · 仅预览前 256 KB' : '');
       pathEl.textContent = data.path + ' · ' + formatBytes(data.size) + previewHint;
       $('preview-mode-btn').textContent = '源码';
       renderPreviewContent();
@@ -5794,10 +5790,10 @@
     target.title = view.target;
     card.append(target);
 
-    if (view.guideTool) {
-      const guideBtn = el('button', 'cap-guide-btn', `阅读说明书 · ${view.guideTool}`);
+    if (view.guideTool || view.guideText) {
+      const guideBtn = el('button', 'cap-guide-btn', '说明书');
       guideBtn.type = 'button';
-      guideBtn.title = `只读调用 ${view.guideTool}，查看该插件的完整导演/使用契约`;
+      guideBtn.title = '查看能力说明';
       guideBtn.addEventListener('click', () => { void openGuideContract(view); });
       card.append(guideBtn);
     }
@@ -5860,7 +5856,7 @@
     closeBtn.addEventListener('click', closeCapContractModal);
     header.append(titleWrap, closeBtn);
     const body = el('div', 'cap-modal-body');
-    if (loading) body.append(el('div', 'cap-modal-loading', '正在读取契约…'));
+    if (loading) body.append(el('div', 'cap-modal-loading', '正在读取…'));
     dialog.append(header, body);
     overlay.append(dialog);
     document.body.append(overlay);
@@ -5871,14 +5867,14 @@
 
   function renderContractError(body, message) {
     body.replaceChildren();
-    body.append(el('div', 'cap-modal-error', `契约读取失败：${message || '网关未响应'}`));
+    body.append(el('div', 'cap-modal-error', `读取失败：${message || '网关未响应'}`));
   }
 
   function renderToolContract(body, contract) {
     body.replaceChildren();
     if (contract.description) body.append(el('p', 'cap-contract-desc', contract.description));
     if (contract.source === 'builtin') {
-      body.append(el('div', 'cap-contract-note', '内置能力包原语：参数 JSON Schema 由智序运行时在真实会话中持有并注入；模型调用时按实时工具契约传参。'));
+      body.append(el('div', 'cap-contract-note', '参数由运行时按需提供。'));
     }
     if (contract.inputSchema && typeof contract.inputSchema === 'object') {
       body.append(el('div', 'cap-contract-section', '入参 JSON Schema'));
@@ -5886,7 +5882,7 @@
       pre.textContent = JSON.stringify(contract.inputSchema, null, 2);
       body.append(pre);
     } else if (contract.source === 'mcp') {
-      body.append(el('div', 'cap-contract-note', '该工具未提供入参 Schema（可能无参数或插件未声明）。'));
+      body.append(el('div', 'cap-contract-note', '无需参数或未提供参数说明。'));
     }
   }
 
@@ -5906,12 +5902,10 @@
   }
 
   async function openGuideContract(view) {
-    const body = openCapContractModal({ title: `${view.displayName} · 说明书`, badgeText: `${view.guideTool} · 只读` });
+    const body = openCapContractModal({ title: `${view.displayName} · 说明书` });
     try {
       const result = await request('capabilities.toolGuide', { server: view.name });
       body.replaceChildren();
-      const meta = el('div', 'cap-contract-note', `由 ${result.tool} 实时返回的插件契约（只读，不触发渲染/计费）。`);
-      body.append(meta);
       const markdown = el('div', 'cap-modal-md');
       if (typeof window.ZhixuLingUI.markdownToFragment === 'function') {
         markdown.append(window.ZhixuLingUI.markdownToFragment(result.text || ''));

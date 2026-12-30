@@ -1901,7 +1901,8 @@ test('能力中心标签：渲染 7 个内置包与 MCP 状态；D53 起为无�
 
     // D53：场景示例 chips 已移除，能力页只保留元信息与中性动作。
     assert.equal(window.document.querySelectorAll('#cap-list .cap-example').length, 0, 'no preset scenario chips')
-    assert.match(byId(window, 'pane-capabilities').textContent || '', /能力原语/)
+    assert.equal(window.document.querySelector('.cap-toolbar-hint'), null, 'no redundant capability slogan')
+    assert.match(byId(window, 'pane-capabilities').textContent || '', /检测插件/)
 
     // MCP 卡片自动探测假 server，展示真实工具数（探测返回后列表会重渲染，始终重新查询节点）。
     await waitFor(() => {
@@ -1950,18 +1951,20 @@ test('能力中心标签：渲染 7 个内置包与 MCP 状态；D53 起为无�
     assert.equal(richHost.querySelector('a'), null, 'relative repository links stay non-navigable')
     assert.doesNotMatch(richHost.textContent || '', /\]\(|\[`/, 'relative code-link markdown is not shown raw')
 
-    // D55：阅读说明书按钮 → 只读 guide 工具 → Markdown 渲染。
+    // 说明书按钮 → 精简产品说明（不再暴露内部 guide 工具名或导演契约全文）。
     const guideBtn = mcpCard.querySelector<HTMLButtonElement>('.cap-guide-btn')
-    assert.match(guideBtn?.textContent || '', /zhijue_guide/)
+    assert.equal(guideBtn?.textContent || '', '说明书')
     guideBtn?.click()
     await waitFor(
       () => {
         const md = window.document.querySelector<HTMLElement>('#cap-contract-overlay .cap-modal-md')
-        return md && /FAKE_GUIDE_CONTENT/.test(md.textContent || '') ? md : null
+        return md && /讲解视频、配音字幕、信息图、AI 图片与音乐/.test(md.textContent || '') ? md : null
       },
-      'guide modal renders returned markdown',
+      'guide modal renders concise product copy',
       20000,
     )
+    const guideModalText = window.document.querySelector<HTMLElement>('#cap-contract-overlay .cap-modal-body')?.textContent || ''
+    assert.doesNotMatch(guideModalText, /zhijue_guide|FAKE_GUIDE_CONTENT|实时返回|完整导演/)
     byId(window, 'cap-contract-overlay').querySelector<HTMLButtonElement>('.cap-modal-close')?.click()
     await waitFor(() => !window.document.querySelector('#cap-contract-overlay'), 'guide modal closed')
 

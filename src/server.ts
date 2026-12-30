@@ -958,7 +958,17 @@ export async function createGateway(
           const serverName = typeof msg.server === 'string' ? msg.server.trim() : ''
           const decl = config.mcpServers.find(item => item.name === serverName)
           if (!decl) throw new ShellError('bad_request', `未找到 MCP 插件：${serverName || '(空)'}`)
-          const guideTool = MCP_SERVER_CATALOG[decl.name]?.guideTool
+          const catalog = MCP_SERVER_CATALOG[decl.name]
+          if (catalog?.guideText) {
+            sendTo(client, {
+              type: 'result',
+              reqId,
+              ok: true,
+              data: { server: decl.name, tool: catalog.guideTool ?? null, text: catalog.guideText },
+            })
+            return
+          }
+          const guideTool = catalog?.guideTool
           if (!guideTool) throw new ShellError('bad_request', `插件 ${decl.name} 未登记只读说明书工具`)
           const rawText = await callMcpReadOnlyTool(decl, guideTool, {})
           const text = toProductGuideText(rawText)
