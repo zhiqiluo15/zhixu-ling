@@ -245,6 +245,7 @@ function createStageFixture(root: string): { tarPath: string; nodeDist: string; 
     writeFileSync(join(root, rel), rel === 'package.json' ? '{"version":"7.7.7"}\n' : `${rel}\n`)
   }
 
+  writeFileSync(join(root, 'scripts', 'setup.mjs'), "const RUNTIME_COMMIT = 'abcdef12'\n")
   const assets = join(root, '_assets')
   mkdirSync(assets, { recursive: true })
   const exe = join(assets, 'zhixu-ling.exe')
@@ -303,6 +304,25 @@ test('assemble-stage.mjs assembles a verified stage from fixtures and requires -
     assert.match(forced.stdout, /runtime sha256 ok/)
     assert.match(forced.stdout, /\[stage\] 清空/)
     assert.equal(existsSync(join(out, 'stale.txt')), false)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('assemble-stage refuses drift between embedded commit, filename and setup', { skip: process.platform !== 'win32' }, () => {
+  const root = mkdtempSync(join(tmpdir(), 'zhixu-stage-commit-'))
+  try {
+    const fixture = createStageFixture(root)
+    const wrongName = join(root, '_assets', 'zhixu-runtime-abcdef99.tar.gz')
+    cpSync(fixture.tarPath, wrongName)
+    const renamed = runTool(root, 'assemble-stage.mjs', stageArgs(join(root, 'renamed'), { ...fixture, tarPath: wrongName }))
+    assert.equal(renamed.status, 2)
+    assert.match(renamed.stderr, /abcdef12 与制品文件名 abcdef99 不一致/)
+
+    writeFileSync(join(root, 'scripts', 'setup.mjs'), "const RUNTIME_COMMIT = 'abcdef00'\n")
+    const stale = runTool(root, 'assemble-stage.mjs', stageArgs(join(root, 'stale'), fixture))
+    assert.equal(stale.status, 2)
+    assert.match(stale.stderr, /RUNTIME_COMMIT=abcdef00 与内置运行时 abcdef12 不一致/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

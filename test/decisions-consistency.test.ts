@@ -17,7 +17,7 @@ function sections(text: string): DecisionSection[] {
   const out: DecisionSection[] = []
   let cur: { num: number; lines: string[] } | null = null
   for (const line of text.split(/\r?\n/)) {
-    const match = line.match(/^## D(\d+)\b/)
+    const match = line.match(/^#{2,3} D(\d+)\b/)
     if (match) {
       if (cur) out.push({ num: cur.num, body: cur.lines.join('\n') })
       cur = { num: Number(match[1]), lines: [line] }

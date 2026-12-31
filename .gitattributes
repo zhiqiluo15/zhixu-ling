@@ -1,0 +1,2 @@
+# Preserve the unified diff verbatim for git apply on Windows.
+zhixu/upstream-baseline.patch text eol=lf

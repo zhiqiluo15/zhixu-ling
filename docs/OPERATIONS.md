@@ -119,21 +119,26 @@ Get-Content (Join-Path $data 'desktop-gateway.log') -Tail 8 -Encoding UTF8      
 1. 取上游冻结基线（公开 MIT 仓 `deepseek-ai/deepseek-harness`）：
    ```powershell
    git clone https://github.com/deepseek-ai/deepseek-harness.git
-   git -C deepseek-harness checkout dsh-v0.3.0-rc.3   # 181d6850adc0aee018af2e4d66def7f42f23e3be
+   git -C deepseek-harness checkout --detach 181d6850adc0aee018af2e4d66def7f42f23e3be
    ```
-2. 应用仓库内补丁（`zhixu/` 之外的全部改动，160 文件 / +3164 −407；已在干净基线上验证 `git apply --check` 通过）：
+2. 在干净的冻结基线上检查并应用同一版本的重建补丁。以下命令从智灵仓库根执行，假定上一步克隆到其子目录；也可将目标改为外部干净目录。
    ```powershell
-   git -C deepseek-harness apply <智灵仓库>/zhixu/upstream-baseline.patch
+   $patch = (Resolve-Path ./zhixu/upstream-baseline.patch).Path
+   git -C deepseek-harness apply --check $patch
+   if ($LASTEXITCODE -ne 0) { throw "基线与补丁不匹配" }
+   git -C deepseek-harness apply $patch
    ```
-3. 放入智序自有层：把智灵仓库的 `zhixu/` 整目录复制到整树根。
-4. 跑门禁确认与登记一致：
+3. 放入智序自有层：把智灵仓库的 `zhixu/` 复制到整树根，排除仅用于传递补丁的 `upstream-baseline.patch`。
+4. 在重建的 deepseek-harness 根目录安装项目依赖后，跑门禁确认与登记一致：
    ```powershell
    node zhixu/scripts/check-upstream-patches.mjs
    node zhixu/scripts/check-zhixu.mjs
    ```
 5. 然后按下面第 1 步构建 runtime。
 
-`zhixu/upstream-baseline.patch` 是 `zhixu/upstream-patches.json`（`patches` 20 条 + `supportFiles` 32 条 + `snapshotExpected.files` 109 条）的物化形式。`upstream-patches.json` 仍是机器强制校验的唯一事实源；patch 的作用是让重建不依赖智序仓库的 git 历史。改动补丁后需重新导出（`git diff --output=zhixu/upstream-baseline.patch dsh-v0.3.0-rc.3 HEAD -- . ':(exclude)zhixu'`）并复核 `git apply --check`。
+**重建证据（2027-01-01）**：v1.2.1 标签附带的旧补丁只含 160 个路径，不能完整重建其内置运行时。请使用本次修订后的补丁与配套自有层。针对 `df10282d`，登记表有 26 项补丁、35 项支持文件和 109 个快照，`pnpm-lock.yaml` 跨类重复，去重后 169 个路径。隔离 Git 索引从 `181d6850` 应用补丁后，与目标提交排除 `zhixu/` 的树比较无差异；自有层另按 Git 对象逐文件核对。这里验证源码还原，不声称重新构建的二进制逐字节相同。
+
+**后续更新**：在智序仓以运行时对应的确切提交导出 `git -c diff.suppressBlankEmpty=true diff --no-ext-diff --no-color --abbrev=8 --output=<补丁绝对路径> dsh-v0.3.0-rc.3 <运行时提交> -- . ':(exclude)zhixu'`。核对 `zhixu/upstream-patches.json` 的路径并集，在干净基线执行 `git apply --check` 后实际应用，比较整树内容。仅通过路径检查不能排除同名文件内容陈旧。
 
 1. **构建新的智序运行时**（在智序仓库 `zhixu-harness` 根执行；产物自包含，扁平约 257 MB）：
    ```powershell
@@ -303,7 +308,7 @@ Register-ScheduledTask -TaskName 'ZhixuLing-UserBackup-Weekly' -Action $a -Trigg
 
 - **单仓全量公开（§6.0）**：自用与对外是同一份源码、同一棵树，不做“自用分支 / 公开分支”两套代码，也没有内测专属裁剪流程；差异只在打包与签名层。自用想加的功能直接进 `main`，不要留在自用包里形成私有补丁。
 - **开发期不每次打包**：日常改代码只需 `typecheck` / `test` 并用仓库验证；想让本机安装版跟上时按 §1.2 选择 `sync-installed.ps1 -WebOnly`（仅前端热刷新）、`-GatewayOnly -WaitForIdle`（网关/脚本/文档原地重启）或含 Rust 变更的完整 `-Restart`。本机必须显式传 `-InstallDir T:\zhixu-ling\app -UserRoot T:\zhixu-ling\user`；脚本不动 `runtime`/`node_modules`、不生成安装包，同步后重建 `install-manifest.json`（`pricing.json` 若被本地改过会先单独备份）。完整 NSIS 打包只在里程碑/定版时做（§6.2）。
-- 版本号规则：**公开基线 = `v1.0.0`**（首个公开基线，含此前全部开发期 `1.3.0-dev.*` 迭代）；**`v1.1.0` 已于 2026-12-30 定版并发布 GitHub Release**（兼容功能增量，tag `v1.1.0`）；**`v1.2.0` 已于 2026-12-31 定版并发布**（y 大版本·语音闭环 D62+D63，tag `v1.2.0` → `26f907a`，按 2026-12-31 新规不跑 VM、以本机隔离安装+冒烟+health+卸载保留数据验收，证据见 `E:\ai产物\智序之灵-v1.2.0-定版-REV-A\`）。后续只做非破坏性增量：`v1.2.x` 为修复与文档，`v1.x.0` 为向后兼容功能增量；**禁止**删功能、改默认行为、要求用户迁移数据。开发期构建可使用**下一个正式版本号 + 预发布后缀**（如 `1.2.1-dev.1`），定版时去掉后缀、打对应 `v1.x` 标签。`v0.9.x`、旧 `1.2.x` 开发期标签与 `1.3.0-dev.*` 均属 v1.0.0 之前的历史，不再维护、不要对外发。改版本号时按 §6.2 第 3 步统一全部落点。公开化节奏按 D44：1.x 稳定并获授权后即可发布公开 1.1.x，不机械等待 2.0/3.0；`2.0.0` 只留给破坏性变更，完整自动更新/公开运营由真实多设备或外部用户需求触发。
+- **版本与证据**：源码版本见 `package.json`，对外发布见 `updates.json` 与对应 Release；首个公开基线为 v1.0.0。旧树同号记录按日期和提交区分。v1.2.0（`26f907a`）完成语音闭环，但内置运行时仍是 `271487bb`；v1.2.1（`a5debc0`）更换为 `df10282d`。沿用旧版的测试结果不可标作新包实测。x 主版本须另行决定，y 大版本用于兼容里程碑，z 小版本按修复批次发布；日常文档和检查改动留在 Unreleased。
 - 自用数据与对外验收数据隔离：不要同一份 `data/` 同时跑两个版本（上游会话日志会被两个进程写入）；对外验收用全新的 `ZHIXU_LING_ROOT` 或干净账户。
 - 自用数据（`config.json`/`data/`/`credentials.env`/私密会话）绝不进对外包；对外包从仓库重新构建、不带 `data/`。
 

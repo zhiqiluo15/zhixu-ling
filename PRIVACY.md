@@ -26,6 +26,7 @@ To provide AI features, the content of your prompts and the resulting model traf
 - MiniMax：`api.minimaxi.com`
 - 智谱 GLM：`open.bigmodel.cn`
 - 月之暗面 Kimi：`api.moonshot.cn`
+- 腾讯云 Tencent TokenHub（选择腾讯模型时 / when selected）
 
 The application also sends authenticated balance queries to the corresponding provider billing endpoints. When you use the optional location feature, place search/geocoding requests are proxied through the local gateway to AMap (高德, `restapi.amap.com`); the AMap key stays on the local gateway. Windows system location may be used to determine your coordinates.
 
@@ -35,6 +36,12 @@ These providers process data under their own privacy policies. The project maint
 
 上述服务商按各自隐私政策处理数据，项目维护者不接收、不存储、不处理这些流量。
 
+**语音与扩展 / Speech and extensions**
+
+语音输入使用本机模型，录音在内存转写，结果先进入草稿。点击朗读或启用自动朗读后，缓存未命中时，应用会把清洗后的朗读文本发送至微软 Edge 在线语音服务，合成音频缓存在本机 `tts-cache/`。自动朗读默认关闭。知识问答和对话沉淀使用云端生成时会发送选取的证据或会话摘录；也可配置本机生成。另行配置的 MCP 工具可能把输入发往其服务商。
+
+Speech input is transcribed locally into a draft. On a cache miss, manual or automatic read-aloud sends cleaned text to Microsoft’s online Edge speech service and caches audio locally. Automatic read-aloud is off by default. Cloud knowledge answers and distillation send selected evidence or conversation excerpts to the provider; local generation is optional. Configured MCP tools may send inputs to their providers.
+
 ## Update checks / 更新检查
 
 The application performs a read-only check against the update manifest in this repository's default branch (`https://raw.githubusercontent.com/zhiqiluo15/zhixu-ling/main/updates.json`). GitHub may record the requesting IP address according to GitHub's own privacy practices. The request never follows redirects, and the application never downloads or installs an update automatically.
@@ -43,15 +50,15 @@ The application performs a read-only check against the update manifest in this r
 
 ## Data retention and deletion / 数据保留与删除
 
-All application data remains on your device until you delete it. Uninstalling keeps user data by default; choosing “delete user data” in the uninstaller (or the `/PURGEDATA` silent flag) removes the local data directory.
+Local copies persist until deleted. Uninstall keeps user data by default. Choosing to delete user data or using `/PURGEDATA` removes the local user data directory, not copies processed by external services.
 
-所有应用数据始终留在你的设备上，直到你主动删除。卸载默认保留用户数据；在卸载器中选择「删除用户数据」（或静默参数 `/PURGEDATA`）会删除本地数据目录。
+卸载默认保留本机用户数据。选择「删除用户数据」或使用 `/PURGEDATA` 会删除本地用户数据目录，不会删除第三方已处理的数据。
 
 ## Code signing / 代码签名
 
-Windows release installers are distributed through the SignPath Foundation free open-source code-signing program. Once onboarding is complete, installers are signed with a certificate held in SignPath's hardware security module and the Windows publisher field shows **SignPath Foundation**. Earlier unsigned releases remain identifiable by their published SHA-256 checksums.
+Windows installers through v1.2.1 are unsigned. The SignPath policy is a proposal, not evidence of signing. Check the release checksum and the signature of the specific installer.
 
-Windows 发布安装包通过 SignPath Foundation 免费开源代码签名计划分发。接入完成后，安装包使用 SignPath 硬件安全模块中的证书签名，Windows 发布者字段显示为 **SignPath Foundation**；更早的未签名版本可通过发布页公布的 SHA-256 校验值核验。
+截至 v1.2.1，Windows 安装包未签名。[代码签名政策](docs/CODE_SIGNING_POLICY.md) 为草案。请核对对应发布页的 SHA-256 和实际安装包的签名状态。
 
 ## Contact / 联系方式
 

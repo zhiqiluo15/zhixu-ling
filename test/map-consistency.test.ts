@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { startGateway } from './helpers.ts'
 import { loadFeatures } from '../src/features.ts'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -137,4 +138,68 @@ inventoryTest('MAP §4 config table documents every config key (core + features)
     [],
     '以下配置键未在 docs/MAP.md §4 配置表登记',
   )
+})
+
+test('MAP §2 matches the source tree and discovered plugins, not a historic file count', () => {
+  const files = walk('src', name => name.endsWith('.ts'))
+  const top = files.filter(name => /^src\/[^/]+$/.test(name))
+  const plugins = files.filter(name => name.startsWith('src/features/'))
+  const expected = [top.length, plugins.length, features.length, files.length, walk('test', name => name.endsWith('.test.ts')).length]
+  const row = section(2).split(/\r?\n/).find(line => line.startsWith('| 当前清点 |'))
+  assert.ok(row, '§2 缺少当前清点行：顶层 TS / 特性 TS / 特性数 / TS 合计 / 测试文件')
+  assert.deepEqual(row.split('|').slice(2, -1).map(Number), expected)
+})
+
+test('runtime in MAP §12 and public setup instructions matches the vendored artifact', () => {
+  const setup = readFileSync(join(ROOT, 'scripts/setup.mjs'), 'utf8')
+  const commit = setup.match(/const RUNTIME_COMMIT = '([a-f0-9]+)'/)?.[1]
+  assert.ok(commit, '找不到 setup 的运行时版本')
+  const tar = 'zhixu-runtime-' + commit + '.tar.gz'
+  assert.ok(existsSync(join(ROOT, 'vendor', tar)), tar)
+  assert.ok(section(12).includes('当前内置运行时：`' + commit + '`'), '§12 运行时与 setup 不符')
+  for (const file of ['README.md', 'NOTICE.md']) {
+    const doc = readFileSync(join(ROOT, file), 'utf8')
+    const refs = [...doc.matchAll(/vendor\/(zhixu-runtime-[a-f0-9]+\.tar\.gz)/g)]
+    assert.deepEqual([...new Set(refs.map(m => m[1]))], [tar], file)
+  }
+})
+
+test('public version labels must agree with package or release manifest when stated', () => {
+  const read = (name: string) => readFileSync(join(ROOT, name), 'utf8')
+  const readme = read('README.md')
+  for (const [label, file] of [['主干版本', 'package.json'], ['当前版本', 'updates.json']]) {
+    const version = JSON.parse(read(file)).version
+    const refs = [...readme.matchAll(new RegExp(label + '\\s*`v?([\\d.]+)`', 'g'))]
+    for (const ref of refs) assert.equal(ref[1], version, label)
+    assert.ok(readme.includes('](' + file + ')'), 'README 应直接链接 ' + file)
+  }
+})
+
+test('MAP knowledge startup contract is observable before the first knowledge request', async () => {
+  const env = await startGateway({
+    knowledgeAutoDistill: false,
+    knowledgeEmbeddings: { enabled: false, baseUrl: 'http://127.0.0.1:11434', model: 'unused' },
+  }, { knowledgeEmbeddings: undefined })
+  try {
+    await new Promise<void>(resolve => setImmediate(resolve))
+    const opened = existsSync(join(env.dataDir, 'knowledge', 'knowledge.db'))
+    const claim = section(2).match(/知识索引初始化：`(启动时|首次请求时)`/)?.[1]
+    assert.equal(claim, opened ? '启动时' : '首次请求时', '关掉向量和自动沉淀后，实际索引初始化时机与 §2 不符')
+    assert.ok(opened, '如有意改为按需初始化，请同步调整契约和首次请求的验证')
+  } finally {
+    await env.cleanup()
+  }
+})
+
+test('rebuild patch covers exactly the registered frozen-base paths', () => {
+  const manifest = JSON.parse(readFileSync(join(ROOT, 'zhixu/upstream-patches.json'), 'utf8'))
+  const paths = new Set([
+    ...Object.keys(manifest.patches),
+    ...Object.keys(manifest.supportFiles),
+    ...manifest.snapshotExpected.files as string[],
+  ])
+  const patch = readFileSync(join(ROOT, 'zhixu/upstream-baseline.patch'), 'utf8')
+  const targets = [...patch.matchAll(/^diff --git a\/(.+) b\/\1\r?$/gm)].map(m => m[1])
+  assert.equal(targets.length, patch.match(/^diff --git /gm)?.length, '存在改名或未识别路径，需复核导出')
+  assert.deepEqual(targets.sort(), [...paths].sort(), '补丁文件集合与登记不符；按 OPERATIONS §2.0 重新导出并验证')
 })

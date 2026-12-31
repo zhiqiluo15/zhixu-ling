@@ -2,7 +2,7 @@
 
 一个自用的本地桌面外壳 + 网关，把上游智序（`@zhixu/harness`，通过 ACP 通信）包装成好用的桌面聊天客户端：多会话、流式转录、审批弹窗、权限档位、状态栏（上下文/缓存/速度/余额/今日与本次对话耗费）、本地知识库、主题与数据安全边界。
 
-> **状态：主干版本 `1.1.0`（2026-12-29 候选收口，Windows；未签名）；最新公开 Release 仍以 [Releases](https://github.com/zhiqiluo15/zhixu-ling/releases) 页面为准（当前公开基线为 `v1.0.0`）。**——`v1.0.0` 是首个公开基线版本；`1.1.0` 候选在同一 v1 架构内追加性能、恢复、知识体检、本机热更新/网关重启与发布验收改进。此前开发期的全部能力（含位置与地图、自判开关、影子策略、智者）合并在本仓库完整源码中；其中四个能力标注为**实验特性**，行为可能调整，见下文「实验特性」。已知限制见 [docs/已知限制.md](docs/已知限制.md)。
+> Windows 桌面应用。主干版本见 [package.json](package.json)，发布版本见 [更新清单](updates.json) 与 [GitHub Releases](https://github.com/zhiqiluo15/zhixu-ling/releases)。v1.0.0 是首个公开基线。实验特性、安装限制及其适用范围见下文与 [已知限制](docs/已知限制.md)。
 
 ## 镜像
 
@@ -30,7 +30,7 @@
 
 ### 方式 A：安装包（推荐）
 
-从 [Releases 最新版](https://github.com/zhiqiluo15/zhixu-ling/releases/latest) 下载安装包（文件名为 `zhixu-ling-v<版本>-setup.exe`；当前版本 `1.2.0`，正式 Release 资产与历史版本见 [全部 Release](https://github.com/zhiqiluo15/zhixu-ling/releases)）。包内自带 Node 24 与智序运行时，不需要预装 Node，也不需要 `git clone`。
+从 [Releases 最新版](https://github.com/zhiqiluo15/zhixu-ling/releases/latest) 下载 `zhixu-ling-v<版本>-setup.exe`。安装包自带 Node 24 与智序运行时，无需预装 Node 或克隆仓库。
 
 - **未签名**：安装包未做代码签名，Windows SmartScreen 会提示「未知发布者」。请先核对 Release 页给出的 `.sha256.txt` 校验值，再选择「更多信息 → 仍要运行」：
   ```powershell
@@ -83,11 +83,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File desktop/start-zhixu-ling.ps1
 
 ## 特性
 
-- **本地网关 + 单文件前端 + Tauri 桌面壳**：网关只监听 `127.0.0.1`，WebView2 窗口加载本地页面；模型推理由本机启动的智序 `--profile acp` 子进程完成。
+- **桌面壳与网关**：Tauri 通过 WebView2 加载本地前端，网关仅监听 `127.0.0.1`。每个活跃主会话由智序 ACP 子进程编排，按会话配置调用模型服务。智者、知识问答、沉淀和语音另有独立调用路径。
 - **会话与转录**：每会话一个上游智序进程，壳侧把事件落到 `data/sessions/<id>/events.jsonl`；断线/重启可回放，上游恢复失败时用确定性摘要冷启动；长会话由上游自动压缩上下文，压缩完成/失败会在 transcript 里提示（完整对话记录仍保留在壳侧 transcript 中）。支持会话智能标题与重命名、会话全文搜索、Markdown 导出（导出目录可配置）与消息点轨道。
 - **审批与权限**：审批 fail-closed（超时/取消/断连/未知工具一律拒绝）；权限档位 `read-only / workspace-write / danger-full-access`，默认 **`workspace-write`**；旧会话恢复时由智序把权限同步到当前档位（智灵不读写上游会话日志）。审批请求与结果、权限档位切换、上游护栏拦截都会写入审计日志。
 - **工作区文件**：当前会话工作区的懒加载文件树，支持只读预览与受控写入（新建、重命名、删除、文本编辑），全部限定在工作区内。
-- **本地知识库**：会话与只读笔记 vault 双源；FTS5 trigram 关键词路 + 本机 Ollama 向量路两路召回，RRF 融合；答案带 `[n]` 出处，接地不足时不调模型；支持把会话沉淀为结构化笔记（双哈希幂等，用户改过不覆盖）。
+- **本地知识库**：启动时尝试索引会话和笔记，关键词检索可配合本机 Ollama 向量召回。问答显示来源；对话沉淀会写入专属目录，保留手动修改的笔记。沉淀是生成的快照，结论须回查原始记录。
 - **状态与计费**：右侧栏显示上下文占用、提示缓存命中（单步 + 本模型会话加权累计）、生成速度、已配置厂商（DeepSeek / MiniMax / GLM / Kimi / 腾讯）的账户余额（腾讯 TokenHub 暂无公开余额接口，只标注去控制台查看），以及按官方价格页估算的今日耗费和本次对话耗费（价格表内置 `pricing.json`，见 `src/usage.ts`；耗费为**本应用内调用**的本地估算，实际以厂商账单为准）。
 - **语音输入与朗读（v1.2.0）**：输入框旁麦克风按钮录音（16 kHz 单声道）→ 网关本地 SenseVoice int8 离线转写（模型放本机目录，不随包，音频只在内存不落盘）→ 文本写入草稿不自动发送；助手回复气泡可一键朗读/停止（Edge 神经语音，云健/云希可选，回复按句分段播放），设置里可开「自动朗读回复」（默认关）。
 - **数据保护**：凭据独立存 `data/credentials.env` 并用 `icacls` 收紧；网关启动时收紧 `data/` ACL（当前用户 / SYSTEM / Administrators）；明文线缆日志 `raw.jsonl` 默认关闭；页面 CSP nonce、回环首帧令牌鉴权、支持令牌轮换。
@@ -130,7 +130,7 @@ npm run package -- --stage <发布目录> --out <setup.exe>   # NSIS 打包（�
 
 架构与模块地图见 [docs/MAP.md](docs/MAP.md)，设计取舍见 [docs/DECISIONS.md](docs/DECISIONS.md)，启停/升级/备份/排错见 [docs/OPERATIONS.md](docs/OPERATIONS.md)，已知限制与推迟项见 [docs/已知限制.md](docs/已知限制.md)，自定义/DIY 与升级支持边界见 [docs/CUSTOMIZATION.md](docs/CUSTOMIZATION.md)。
 
-仓库里的 `zhixu/` 是智序自有层源码，`vendor/` 是与之对应的预构建运行时（基线提交 `df10282d`，与仓库内 `zhixu/` 源码一致）。改了 `zhixu/` 需要自己用 pnpm 构建并替换 `vendor/` 里的运行时，详见 [docs/OPERATIONS.md](docs/OPERATIONS.md)。智序 built on DeepSeek Harness 0.3.0-rc.3（MIT，冻结快照 `181d6850`）；自有层、对底座的 20 条补丁、许可与商标边界见 [NOTICE.md](NOTICE.md)。
+仓库里的 `zhixu/` 是智序自有层源码，预构建运行时由 `vendor/` 提供。改动自有层后须重建并核对运行时，见 [运行维护](docs/OPERATIONS.md)。智序基于 DeepSeek Harness 0.3.0-rc.3（MIT，冻结快照 `181d6850`）；补丁范围见 [补丁登记](zhixu/upstream-patches.json)，许可与商标见 [NOTICE](NOTICE.md)。
 
 仓库根的 [updates.json](updates.json) 是应用检查更新时读的清单。`src/update-check.ts` 用 `redirect: 'error'` 不跟随重定向，所以默认配置指向默认分支的 raw 直链而不是 Release 下载地址；定版时同步更新它的 `version` 与 `releasePage`。
 

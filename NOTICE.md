@@ -24,7 +24,7 @@
 
 智序对 DSH 底座的改动逐条登记在 [zhixu/upstream-patches.json](zhixu/upstream-patches.json)。该文件是**机器强制校验的唯一事实源**：`zhixu/` 之外的任何改动必须与清单键集合精确相等，否则门禁 `zhixu/scripts/check-zhixu.mjs` 与 `zhixu/scripts/check-upstream-patches.mjs` 失败。
 
-- 登记规模：`patches` **20 条**、`supportFiles` **32 条**、`snapshotExpected.files` **109 条**。
+- 登记范围以 [补丁清单](zhixu/upstream-patches.json) 的 `patches`、`supportFiles`、`snapshotExpected.files` 为准；补丁、支持文件和快照文件分别登记。
 - 每条补丁记录类别（`A-upstream-fix` / `B-zhixu-semantics`）、摘要、理由、对应测试与回补策略。
 - 冻结策略（`policy`）：智序的创造性/增量改动只放 `zhixu/`；不日常 rebase、不跟随上游发版；上游文件删除一律拒绝；不做物理删包裁剪。
 - 底座本身保持官方快照，未做物理删包裁剪。

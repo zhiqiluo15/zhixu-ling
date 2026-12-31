@@ -1,8 +1,10 @@
 # 智序之灵 内部实现地图（MAP）
 
-> 面向内部维护：把实现逻辑、边界和“去哪看”放在一处。最后核对：2026-12-29（最新开发期迭代 `1.3.0-dev.34`，已并入 `v1.0.0` 基线：对话区右侧新增消息点轨道 `#turn-dots`——每轮一问一答一个点（悬停预览提问、点击平滑跳到该轮并闪烁高亮、滚动同步当前轮、轮次多自动压缩）；dev.33 智者改为「纯聊天 + 显式整理」——`sage.send` 只聊天、不再产出/覆盖卡片；新增 WS `sage.compile`（单条用户消息原话直通不调模型，多条经 JSON Schema 整理并做占位/反问校验）；删除四分类闸门与旧 `<final_prompt>` 协议；dev.32 智者协议重构——Ollama JSON Schema 结构化输出 `{reply, final_prompt}` + 四分类闸门 + 校验后接受（占位/反问无效不覆盖卡片，聊天不再污染卡片）；dev.31 智者防呆补漏 `meta` 分类；dev.30 寒暄/简短问句确定性直通；dev.29 智者最终提示词卡片「复制」；dev.28 智心回复一键复制 + 转录增量重渲染保留选区；dev.27 智者——侧栏第四标签，本机小模型先澄清需求、确认后把最终提示词发给智心；dev.26 系统提示词瘦身——能力指针 834→264 字、宿主三槽压缩、实机 system 1792→1038 字；dev.25 位置静默系统定位、dev.24 知识库评测/信任/开关治理见下）。
+> **现状入口 · 2027-01-01 定向核验**：§2 看实际装配，§6 看会话与恢复，§12 看运行时，§14 看验证范围。源码版本以 [package.json](../package.json) 为准，发布通道以 [updates.json](../updates.json) 为准。本机 Node 24.22.3 测试 340/340（范围见 §14），历史批次的测试数字不代表当前覆盖率。
 > 代码与测试是行为的最终事实；本文负责导航、解释不变量与指出改动联动点。
 > 相关文档：[DECISIONS.md](DECISIONS.md)（为什么这么做；每条首行标状态，已退役决策全文在 [DECISIONS-ARCHIVE.md](DECISIONS-ARCHIVE.md)）、[OPERATIONS.md](OPERATIONS.md)（运行/升级/备份/排错）、[已知限制.md](已知限制.md)、[../CHANGELOG.md](../CHANGELOG.md)、[../fixtures/README.md](../fixtures/README.md)。
+<details>
+<summary>历史维护记录（旧树、旧版本号和当时的测试结果，不作为当前基线）</summary>
 
 > **地图维护元信息（2026-12-24 建立，2026-12-26 按 v1.0.0 单仓口径更新）**
 > - 口径变更（v1.0.0 起）：本仓库即完整源码并全量公开，不再有内测版 / 公开版双仓，也没有 `release/public/` 覆盖层与 `scripts/build-public.mjs` 裁剪流程。下文出现的「公开树」「内测专属」「公开版发行集」等表述是 v1.2.x 双仓时代的历史记录，描述当时的做法，不代表当前结构；`src/features/`、`web/features/`、`test/features/` 现在是仓库的正式组成部分。开发期版本号 `1.3.0-dev.*` 全部合并为 `v1.0.0`。
@@ -14,7 +16,7 @@
 > - `1.3.0-dev.23`：新增知识库信任开关 `knowledgeTrust`（`knowledge.configure.trust`，默认关；开启时 `host.context.knowledge` 追加「主动信任但不盲从」规则，复用既有槽位不改宿主白名单；切换重建空闲上游）；侧栏选项卡片新增 `#kb-trust`「模型信任知识库」；同步优化 vault `知识库索引.md` 的信任/边界与旧名修正。
 > - `1.3.0-dev.24`：按智灵反馈与用户确认整改知识库——新增 golden 评测集（`fixtures/knowledge-eval` 34 条、`test/knowledge-eval.test.ts`）；`hybridSearch/search` 增 `excludeDistilled` 在召回阶段排除沉淀（ask 默认启用、probe 保留 `distilled_only`）；排序改为卡片 > 会话 > 沉淀；`GROUNDING_TOP_N=6` 统一关键词/语义窗口并去硬编码示例词；信任/不盲从固定进 `host.context.knowledge`，删除 `knowledgeTrust` 开关；`knowledge-health` 增 `verified` 缺失/过期规则、vault 卡片补 `verified`；侧栏移除 `kb-trust`/`kb-ask-distilled`，本机模型改 datalist 自动探测；自判从设置页移除（`config-only`）；§2/§4/§5/§8/§9/§11/§14/§16 已同步。
 > - `1.3.0-dev.25`：位置不再占侧栏标签——删除位置页/地图弹窗与 `location.css`；`location.js` 只在 hello 时静默 `location.detect` 一次；后端 `location.*`/`map.*`/`/map/static` 保留；位置提示文案改「默认由系统定位自动获取」。§4/§5/§9/§14/§16 已同步。
-> - `1.3.0-dev.26`：系统提示词瘦身——上游能力入口指针 834→264 字（保留每包关键短语文案，`repo-overview × smart` 真机 1/1 PASS）；智灵身份卡 260→152、知识库块 312→236（归一化约 221）、位置块 165→150（归一化 142），宿主块 574→390；守卫收紧为身份≤160/知识库≤230/位置≤145/合计≤520；内置 runtime 由 `d7922ab0` 升级到 `271487bb`（9 步冒烟 ALL PASS，旧备份 `zhixu.bak-dev25-20261226-0044`）；实机 system 1792→1038 字、首轮输入 tokens 4451→4033。§4/§5/§8/§12/§14 已同步。
+> - `1.3.0-dev.26`：系统提示词瘦身——上游能力入口指针 834→264 字（保留每包关键短语文案，`repo-overview × smart` 真机 1/1 PASS）；智灵身份卡 260→152、知识库块 312→236（归一化约 221）、位置块 165→150（归一化 142），当时报告的宿主段 574→390（非三槽相加；口径勘误见 D35）；守卫收紧为身份≤160/知识库≤230/位置≤145/合计≤520；内置 runtime 由 `d7922ab0` 升级到 `271487bb`（9 步冒烟 ALL PASS，旧备份 `zhixu.bak-dev25-20261226-0044`）；实机 system 1792→1038 字、首轮输入 tokens 4451→4033。§4/§5/§8/§12/§14 已同步。
 > - `1.3.0-dev.27`：侧栏第四标签「智者」（内测特性 `sage`）——本机小模型主动追问澄清、改写最终提示词，确认后新建智心会话投递并自动切回「会话」；新增配置键 `sageModel`、WS `sage.status/start/get/send/sendToZhixin`、`feature_event` 服务端消息、`data/sage/<id>.json` 存档；核心通用钩子 `send`/`onFeatureEvent`/`openSession`/`getCurrentWorkspace`；测试 239→249。§4/§5/§9/§11/§14/§16 已同步。
 > - `1.3.0-dev.28`：会话助手回复右侧新增 `.msg-copy`「复制」按钮（复制 Markdown 原文，Clipboard API + `execCommand` 回退）；`renderTranscript()` 改增量 DOM 更新（`applyTranscriptNodes` 保留共同前缀、只换变动块、`pending-indicator` 单独管理固定末尾），流式重渲染不再清除文本选区；`web-ui.test.ts` 新增复制/节点保持用例，测试 249→250。§9/§14 已同步。
 > - `1.3.0-dev.29`：智者最终提示词卡片新增 `#sage-copy-btn`「复制」（发送给智心 / 复制 / 继续聊），复制当前可编辑文本给其他人或工具，toast「已复制最终提示词」；`web-ui-sage.test.ts` 用例扩展（不增用例数，共 250）。§9/§14/§16 已同步。
@@ -57,9 +59,11 @@
 > - 2026-12-31 D63 对话朗读：新增 `src/tts.ts`（Edge 神经语音 `msedge-tts@^2.1.1` MIT、云健默认/云希可选、Markdown 清洗与内容寻址缓存 `data/tts-cache/`）、配置键 `ttsVoice`/`ttsAutoRead`（默认关）、WS `speech.synthesize`/`tts.status`/`tts.configure`、前端助手气泡「朗读/停止」按钮 + 设置「语音朗读」区 + 自动朗读最后回复（Blob URL + `new Audio()`、分段串行、新消息/切会话/停止即中断）；新增 `scripts/prod-deps.mjs` 从 lock 计算生产依赖清单，assemble-stage 与 sync-installed 改为按清单镜像 node_modules（覆盖 ws/sherpa/msedge-tts 传递依赖）；测试 328→334，§4/§5/§8/§9/§11/§14 已同步。
 > - 维护触发：改动命中 AGENTS.md「交付」的 MAP 同步规则时同一提交更新对应章节并在 CHANGELOG 标注；运行时/价格/模型目录等易变事实疑点记 Obsidian `记忆/项目/智序之灵.md` 的「MAP 待校准线索」；版本定版时刷新本块的校准 commit、日期与测试基线。
 
+</details>
+
 ## 1. 定位与边界
 
-- 自用本地桌面壳 + 网关：**本身不包含模型能力**；真正执行任务的是被它拉起的上游**智序**（`zhixu-harness` 的 `@zhixu/harness`，智灵唯一的上游；不回退 DSH），通过 ACP（JSON-RPC over stdio）+ 智序扩展通知 `_zhixu/session_event` 通信。
+- 主会话：Tauri 桌面壳承载 WebView2。前端经本地 HTTP/WS 连接 Node 网关，网关通过 ACP（stdio JSON-RPC）和 `_zhixu/session_event` 与智序交互。智序是唯一主会话底座，模型由会话配置选择。知识问答、沉淀、智者和语音另有网关直连路径，见 §2。
 - 提供：多会话管理、壳侧 transcript、审批弹窗（附只读静态风险提示）、权限档位下发（由智序在新建/恢复会话时同步）、流式界面、主题、状态栏（上下文/缓存/速度/余额/今日与本次对话耗费/各模型 Token 消耗面板（含缓存健康摘要行与悬停读写比/TTL 分布））、凭据与数据安全边界、只读影子策略统计（观察模式，不拦截）。
 - 不做（当前阶段）：已签名发布/自动下载安装、多用户、会话单拥有者语义、云端同步、历史事件无限保留在内存。代码签名政策草案已立在 [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)（SignPath Foundation 2026-12-23 首轮未批准，当前 Release 未签名，待可见度积累后重新申请或评估其他 CA）；NSIS 安装器、随包 Node 与手动只读更新检查已实现；见 [已知限制.md](已知限制.md)。
 - **仓内独立能力子树 [`capabilities/zhijue/`](../capabilities/zhijue/README.md)（D49，2026-12-30 起）**：智觉 zhixu-vision **v0.3.3** 的 MIT 脱敏发布快照（AI 视听内容生产层：`zhijue.project/v1` 契约→Edge 配音/逐字字幕→HTML/SVG 六类场景→虚拟时钟渲染→QC，含 CLI、stdio MCP Server 五工具、导演 skill、62 测试、5 道虚构评测与 `docs/VISION.md` L0–L5 分层）；由私有主树 `T:\mostidea\zhixu-vision\scripts\sync-opensource-snapshot.mjs` 白名单生成，**独立 ESM 体系：不被智灵 typecheck/`run-tests.mjs` 扫描、不进网关运行时与 NSIS 安装包、不触发 sync-installed**；智灵调用它仍走 D48 的 `mcpServers` 配置插槽（command 指向子树或私有主树的 `src/mcp-server.mjs`）；**D50 已打通私有主树智觉 MCP 的真机工具链路**（5 个 `mcp__zhijue__*` 入表，`zhijue_validate` 调用成功），对话内 `preview/render` 完整出片、产物画廊/审批细化属 M4.2 后续；内部真实评测与开发历史不在公开快照内。
@@ -79,7 +83,22 @@
     通过 ACP 提供 session/new、resume、prompt、cancel、set_config_option、close、request_permission
 ```
 
-代码规模（2026-12-26，v1.0.0）：`src/` 46 个 TypeScript 模块（核心 34 个 + `src/features/` 12 个特性模块）；`desktop/src-tauri/src/main.rs` 单文件 Rust 壳；`web/index.html` 无框架单文件前端（特性 UI 在 `web/features/`）；`test/` 36 个 `*.test.ts`（另有 `helpers.ts`/`features/web-helpers.ts` 两个辅助 TS 与 `support/fake-acp.mjs`），用例数以 `npm test` 实测为准；`fixtures/raw/` 为 ACP 真实线缆录像（normalize 回归用）；仓库根另有 `README.md`、`LICENSE`（MIT）、`config.example.json`、`pricing.json`、`installer/zhixu-ling.nsi`、`.github/workflows/ci.yml`、`scripts/setup.mjs`，以及 v1.0.0 起新增的 `zhixu/`（智序自有层源码）与 `vendor/`（预构建 runtime）。
+**当前实现：分层单体网关，配合独立执行进程。** 同进程的模块划分不等于独立部署或故障隔离。
+
+| 范围 | src 顶层 TS | features 下 TS | 已发现特性 | src 全部 TS | 测试文件 |
+|---|---:|---:|---:|---:|---:|
+| 当前清点 | 40 | 12 | 4 | 52 | 44 |
+
+文件按路径计数，特性按 `loadFeatures()` 返回的入口计数，测试文件只计 `test/**/*.test.ts`。顶层文件既包含主流程，也包含业务服务，不统称为内核。
+
+| 边界 | 已实现的调用路径 | 可以关闭或延迟的部分 |
+|---|---|---|
+| 网关与知识库 | 知识索引初始化：`启动时`。`createGateway` 尝试创建索引、安排增量扫描和向量回填，并在索引可用时构造沉淀服务；初始化失败有降级路径。 | 关闭向量只停向量服务；关闭自动沉淀不阻止创建数据库、索引扫描或手动沉淀。 |
+| 进程内特性 | `src/features.ts` 发现目录并导入；上游观察钩子不裁决审批。智者可经 WS 请求创建主会话并投递提示。 | 是否启用某项功能与是否导入其入口分开判断。 |
+| 语音 | `speech.ts` 在网关内按需加载本地识别器；`tts.ts` 缓存未命中时把朗读文本发给微软 Edge 在线服务。 | 识别模型另装；自动朗读默认关闭，手动朗读仍可用。 |
+| 主执行链 | 每个需要运行的主会话使用独立智序 ACP 子进程，空闲回收，恢复失败才走摘要。MCP 为另配的进程或服务。 | 默认不配置 MCP；目录声明不能证明服务在线。 |
+
+**目标与实测分开**：混合架构是演进方向，未实现统一按开关卸载业务模块。启动行为见 [网关实现](../src/server.ts) 和 [隔离检查](../test/map-consistency.test.ts)；后者在请求知识库前检查数据库是否已创建，不能证明索引结果完整。
 
 ## 3. 启动链路与进程契约
 
@@ -181,7 +200,7 @@
 | `data/webview2/` | WebView2 用户数据目录 | 含缓存/历史；同样被 data ACL 保护 |
 | `data/desktop-icon.ico` | 桌面快捷方式引用的当前主题图标 | 壳按主题覆盖 |
 | `<app_root>/install-manifest.json` | 核心运行/安装文件（exe、根 `package*.json`/`pricing.json`/`config.example.json`/安装卸载脚本、`src/**`、`web/**`、`scripts/**`）sha256 清单 | 由打包/同步生成；网关启动比对，修改/缺失/新增时日志警告并在 `/health` 返回 `installIntegrity=modified`；DIY 用 `node scripts/install-manifest.mjs build <root>` 重建 |
-| `<app_root>/zhixu/`（`1.3.0-dev.26` 内置基线 `271487bb`） | 内置智序 runtime 部署树：`runtime.json` 记录 harness commit/构建时间，入口为 `node_modules/@zhixu/harness/bin/zhixu.mjs`，另有 `.pnpm` workspace 包与 `ensure-links.mjs` 重建的 junction；由 harness `build-runtime.mjs --out <目录>` 构建、官方真实路径 9 步冒烟后替换，`sync-installed.ps1 -NoBuild` 不同步、不覆盖该目录 | 与智灵 `src/web/docs` 源码树分离；robocopy `/XJ` 复制会跳过 junction，落到安装目录后必须运行 `node ensure-links.mjs <app_root>/zhixu`；不含用户数据或密钥；升级/回滚见 [OPERATIONS.md](OPERATIONS.md)；dev 期备份名示例：`zhixu.bak-dev25-20261226-0044`（`d7922ab0`）、`zhixu.bak-dev19-202612252131`（`da217cad`）、`zhixu.bak-dev18-20261225200115`（`ef2a70ec`）；v1.0.0 安装目录当前无残留 `zhixu.bak-*` |
+| `<app_root>/zhixu/` | 独立的智序运行时部署树，读取 `runtime.json` 对照 §12；入口 `node_modules/@zhixu/harness/bin/zhixu.mjs`，解包后由 `ensure-links.mjs` 重建目录链接。 | 与网关源码分开同步，日常 `sync-installed.ps1` 不替换此树。 |
 | `data/desktop-shell.log` | Rust 壳日志（窗口事件、页面加载、主题、panic） | 文本 |
 | `data/desktop-gateway.log` | Node 网关 stdout/stderr | 文本 |
 | 备份输出目录（脚本默认 `%LOCALAPPDATA%\zhixu-ling-backups`；本机 `<交付目录>\zhixu-ling-backups`） | `scripts/backup-user-data.ps1` 产出的时间戳 zip + `.sha256.txt` + 包内 `backup-manifest.json`，`-Keep 8` 轮转；计划任务 `ZhixuLing-UserBackup-Weekly` 每周日 12:30 显式传本机 T/E 路径 | **在用户根之外**（嵌套会被脚本拒绝）；含凭据/token/恢复码，仅限本机可信盘，禁止入 Obsidian/同步盘/公开仓；排除 `data/webview2/`、`data/upstream-tmp/`、`*.log`；备份/还原细节与实机验证见 [OPERATIONS.md](OPERATIONS.md) §3.1 |
@@ -221,13 +240,13 @@
 
 ### 6.3 发送一轮 prompt（`session.prompt`）
 
-`SessionManager.prompt(sessionId, text)`：
+`SessionManager.prompt(sessionId, text, images?)`：
 
-1. 校验：会话存在、未关闭、文本非空、`running` 不重入（否则 `prompt_in_flight`）。
+1. 校验：会话存在、未关闭、无运行中的轮次；文本和有效图片至少有一项。只有图片也可提交，模型是否接收另由上游决定。
 2. 立刻记录并广播：`status running`、`turn_start`、`user`；首条消息设置会话标题；取消空闲定时器；`persistMeta`。
 3. `ensureUpstream()`（复用存活上游，否则按 6.4 启动）。
 4. 若 `meta.needsSummary` 为真（冷启动后的第一次提问）：用 `buildColdStartSummary(priorEvents)` 生成确定性摘要，`wrapColdStartPrompt()` 加边界标记，**仅本次**拼在用户文本前，并写 `note(cold_start_summary)`、清 `needsSummary`。
-5. `proc.prompt(upstreamSessionId, payload, promptTimeoutMs)`：等待 ACP 结果 `stopReason`。期间上游的 `session/update` 通知由 `onNotification()` 交给 `normalizeUpdate()` → `applyToolState()` → `emitEvent()` 实时落盘并广播；未知 `sessionUpdate` 变为 `unknown_update`；未知通知 method 落 `note(unknown_notification)`。
+5. `proc.prompt(upstreamSessionId, payload, promptTimeoutMs, promptImages)` 等待 ACP 结果。`session/update` 经 `normalizeUpdate`、`applyToolState` 和 `emitEvent` 归一化、落盘并广播；未知更新保留诊断信息。
 6. 结束路径：成功写 `turn_end(ok 的 stopReason)`；异常写 `error(code,message)` + `turn_end('error')` 并向上返回失败。`finally` 中：`running=false`、取消未决审批（按拒绝）、推导状态（`closed` / 失败且上游不存活则 `error` / 否则 `idle`）、`persistMeta`、安排空闲回收。
 7. 事件 ID 与落盘：`emitEvent()` 分配单调 `seq`，追加到 `events.jsonl`，同时通过 `emit` 回调进入 `UsageLedger.record()`（仅 telemetry 事件）与 WS 广播。内存超过 `maxEventsInMemory` 时从头部裁剪并置 `trimmed=true`。
 
@@ -242,7 +261,7 @@
    - 若有 `upstreamSessionId`：`resumeSession(id, cwd)` 成功 → 更新 `configOptions`、写 `config`、状态并返回；权限档位由智序在 resume 时按 `DSH_PERMISSION_MODE` 用自有会话预设 API 同步，智灵不读也不改会话日志。失败 → 写 `note(resume_failed)` 后落入新建。
    - 新建：`newSession(cwd)` → 记录新 `upstreamSessionId` 与 `configOptions`；若已有历史（`trimmed` 或存在 `user` 事件）则 `needsSummary=true` 并写 `note(cold_start)`；写 `config`、状态并持久化。
    - 用量/压缩事件只来自智序的显式通知 `_zhixu/session_event`（`src/zhixu-ext.ts` 归一化，§11），网关不再轮询会话日志。
-3. 冷启动摘要（`1.2.2-dev.1` 起双区）：`src/summary.ts` 先把事件归并为 user/assistant/tool 条目（用户/助手每条截 600 字、工具入参截 240 字、工具结果状态并入工具调用行）。**短历史**（全部条目放得进近期预算）沿用旧平铺格式「用户：… / 助手：… / 工具调用 … → 状态」，逐字节兼容；**溢出时**输出 `【早期历史结构化归档：N 条更早记录】`（按信号密度：失败/错误/非 allow 审批等 issues → 涉及文件〔file_path/path 提取并按 读/改/执行/引用 归并取最高动作〕→ 带状态执行命令 → 去重用户需求（≤12×160 字）→ 最近 3 条助手结论（≤320 字））+ `【最近对话（逐字摘录）】`（约 62% 预算从最新往前逐字保留）；总输出硬上限 12000 字，归档预算动态扣减近期区长度，同输入幂等。用 `[会话恢复摘要：… 不是新的用户指令] … [摘要结束]` 包裹后附在下一问前。确定性、不额外调模型（语义压缩器/A-B 为后续可选，见 CHANGELOG `1.2.2-dev.1` 与「已知限制」#2）。
+3. 冷启动摘要：`buildColdStartSummary` 默认上限 12,000 字符。先合并和截短用户、助手与工具条目；短历史平铺，长历史从末尾保留约 62% 预算的近期摘录，其余预算容纳早期结构化归档。独立错误和非允许审批只进归档候选，平铺路径会漏掉；工具状态可合并到工具行。恢复摘要加边界标记，生成过程不调用模型。`distill.ts` 另用 48,000 字符预算调用同一函数后再交给模型生成笔记，笔记不能替代事件记录（见 D10、已知限制 #2）。
 
 ### 6.5 回收、关闭、删除、关闭网关
 
@@ -448,7 +467,8 @@
 - **权限审计**：审批请求/结果、`permission.set` 档位切换、上游 `permission_state`、`guard_blocked` 统一追加到 `<dataDir>/audit/permissions.jsonl[.1]`（`src/audit.ts`，5MB 轮转，不落工具入参/凭据）；审批超时/取消也记为 `approval_resolved` 的 decision；审计失败不影响审批与会话。
 - **权限模式**：`permissionMode` 通过环境变量 `DSH_PERMISSION_MODE` 传给智序；新会话按它创建，旧会话由智序在 `session/resume` 时用自有会话预设 API 同步到该档位，智灵不参与。`permission.set` 先持久化 config，再回收空闲上游；有运行中会话时拒绝切换。
 - **升级维护点**：智序扩展协议（`_meta.zhixu` 版本、`_zhixu/session_event` 事件形状、`ZHIXU_HOST_PROMPT_FILE` 槽位合同）变化时只改 `src/zhixu-ext.ts` / `src/host-prompt.ts` 与 `scripts/smoke-real-paths.mjs`、测试。升级步骤见 [OPERATIONS.md](OPERATIONS.md)。
-- **内置 runtime 能力基线（`1.3.0-dev.26`）**：安装版 `<app_root>/zhixu` 是独立构建的智序 runtime，dev.26 基线为 harness `271487bb`（dev.19 `da217cad` → dev.25 `d7922ab0` → 现基线；旧备份 `<安装根>\app\zhixu.bak-dev25-20261226-0044`）：系统提示极简（身份 + 信任策略 + 工作区规则 + 硬边界 + 紧凑能力入口指针，清空上游 `tool:*` 操作指导）；能力入口指针由 834 字压到 264 字（`use_capability` 用法 + 每包关键短语义 + 权限边界；去掉长摘要与索引绝对路径，`repo-survey` 保留规模统计关键词防止发现性回归）；`zhixu-guard` 80 步 / 120 次工具 / 连续重复 8 次 / 1200 秒。实机新会话 system 5 段共 1038 字（92/59/233/264/390；dev.25 为 1792 字），12 工具 schema 11662 字符不变，首轮输入 tokens 4451→4033。此前 dev.15 的第五家厂商腾讯 TokenHub、按需能力包 `@zhixu/local-model`（默认智者 `qwen3.5:4b`、`num_ctx=32768`、`schema` 约束解码）与 `@zhixu/repo-survey`/`everything` 仍保留。这是上游 ACP 内的普通工具/提示词装配，不新增智灵 WS 方法、配置键或审批协议；替换 runtime 后必须重建 junction 并跑官方 9 步真实路径冒烟；回滚可把 `zhixu` 目录换回安装时保留的 `zhixu.bak-*` 备份（dev 期示例 `zhixu.bak-dev25-20261226-0044`），部署细节见 CHANGELOG `1.3.0-dev.26`/`1.3.0-dev.19`（dev.15 细节见其小节与 `ZHIXU.md` §21）。
+- 当前内置运行时：`df10282d`。以 `scripts/setup.mjs` 的 `RUNTIME_COMMIT`、`vendor/` 制品及解包后的 `runtime.json` 为准；组装由 `scripts/assemble-stage.mjs` 检查。核对提交标记不能代替功能实测。历史：v1.2.0 包仍用 `271487bb`，v1.2.1 补齐 8 个提交；早期实机 token 数据仅代表对应实验（D35）。
+- 智觉：公开子树 `capabilities/zhijue` 的 v0.3.3 快照提供 5 个工具，不随 NSIS 安装。网关 `src/capabilities.ts` 产品目录另列图片和音乐共 7 个；实际工具以配置服务返回的 `tools/list` 为准，未探测不能宣称已接通。D50 的 5 工具实测是当时的接入证据。
 
 ## 13. 计费与账本
 
@@ -462,9 +482,9 @@
 
 ## 14. 测试地图
 
-命令：`npm run typecheck`、`npm test`（`scripts/run-tests.mjs` 按目录发现 `test/` 与 `test/features/`，334 条（2026-12-31 D63 对话朗读后实测：新增 `tts.test.ts` 5 例（文本清洗、音色白名单、内容寻址缓存/并发去重/错误码、config 校验、WS `tts.status`/`tts.configure`/`speech.synthesize` 往返与落盘）与 `web-ui.test.ts` 对话朗读 1 例（回复朗读按钮播放/停止、设置改音色+开自动朗读落盘、下一轮自动朗读）；D62 语音输入后实测 328 条：新增 `speech.test.ts` 9 例（模型目录/状态纯函数、WAV 校验、懒加载假识别器、错误码、WS `speech.status`/`speech.transcribe` 往返与模型缺失）与 `web-ui.test.ts` 语音输入 2 例（假 AudioContext/MediaStream 录制→16k WAV→转写写入草稿且不自动发送、模型缺失 toast 原因）；此前 2026-12-30 计费正确性/旁路入账/缓存健康指标后实测 315 条：`usage.test.ts` +4：缓存写 TTL 分档/缺 1h 价目不计价、OpenAI 兼容 usage 归一、账本 TTL/推理/来源/缓存指标汇总、costBreakdownOf/cacheSavingsOf 与 costOf 一致性；`web-ui.test.ts` 模型面板用例增缓存摘要行与 TTL 分布断言；`zhixu-ext.test.ts` 增新字段转发断言；`distill.test.ts`/`knowledge.test.ts` 假云响应带 usage 并断言 ledger 来源；新增 `toProductGuideText` 1 例，capabilities/web-ui 说明书断言改为静态 `guideText`。D60 在既有 gateway workspace 用例补 `media.sign`/`/local-media` 全量+Range+坏令牌+`localFile.revealMedia` 断言、在既有 web-ui 文件树用例补音视频芯片→签名播放器、文件树媒体分支与 `extractToolAudios/Videos` 断言；D58 补 `localFile.revealImage` 与图片芯片；D57 仅同步 catalog 数据与 capabilities 断言；智觉仓 D57 增 `test/doubao-provider.test.mjs` 8 例；D61 增 `test/doubao-music-provider.test.mjs` 7 例并把 `mcp-server.test.mjs` 工具契约扩展到 7 工具，智觉全量 **79/79**）。智灵 310 条基线历程：D56 图片可见性与产物定位后为 310（新增 `workspace-files.test.ts` 图片内联预览单测 1 例，并扩展 gateway workspace 用例（图片 read + `workspace.reveal` 边界）与 web-ui 文件树用例（图片预览/reveal 按钮/`extractToolImages`）；D55 新增 `capabilities.toolContract/toolGuide` WS 用例 1 例并增强假 MCP（inputSchema + tools/call guide）与 jsdom 契约弹窗用例；D48 新增 `mcp-servers.test.ts` 10 例，D51 新增 `capabilities.test.ts`（现 7 例）并在 `web-ui.test.ts` +1 例能力中心 UI（D53/D55 持续增强：无示例/草稿降级/双计数徽标/技能脚注/契约弹窗/guide 渲染），D52 在 `web-ui-sage.test.ts` +2 例：能力→智者联动 E2E（D53 改写为「草稿不自动发送、手动发送后打通」）与智者 Markdown 富文本渲染），需 Node 24，见 [OPERATIONS.md](OPERATIONS.md) §6.5）、`npm run test:web`（仅前端 jsdom 冒烟）、`npm run smoke`（仅 gateway 测试）、`npm run smoke:paths`（真实智序 9 步，需要 Key、耗时/计费；上游取 `config.json` 的 `dsh.bin` 或 `DSH_BIN` 环境变量，使用隔离临时 `dataDir` + `dshHome`，显式 `workspace-write`）、`npm run setup` / `npm run setup:check`（首次配置/前置检查，只校验智序入口、不代为安装）、`npm run desktop` / `npm run desktop:build`（Tauri 壳开发运行 / release 构建）、`npm start`（直接运行网关）、`npm run package`（NSIS 打包入口 `build-installer.mjs`）、`ZHIXU_LING_DESKTOP_SMOKE=1` 桌面壳冒烟；CI 见 `.github/workflows/ci.yml`（Windows + Node 24：`npm ci`、typecheck、`npm test`）。
+命令：`npm run typecheck`、`npm test`。历史 D63 基线 334 条；新增 5 项地图/补丁检查和 1 项组装拒绝用例；2027-01-01 在 Windows、Node 24.22.3 下实测 340/340，零跳过，类型检查通过。此结果不代表真实云模型、发行包或 VM 验收。详见 [变更记录](../CHANGELOG.md)。`npm run test:web` 只跑前端，`npm run smoke` 只跑网关，`npm run smoke:paths` 需要真实上游、另行计费。`npm run setup` 安装依赖并校验/展开运行时，`npm run setup:check` 检查前置条件。`npm run desktop` / `npm run desktop:build` 开发或构建桌面壳，`npm start` 运行网关，`npm run package` 组装安装器。其余入口以 `package.json` 和 CI 为准。
 
-共享测试（`test/*.test.ts`）不依赖任何特性（含 `zhixu-ext.test.ts`：智序协议、无特性时的身份槽、`userPromptFile/orgPolicyFile`）；特性测试全部位于 `test/features/`：`location.test.ts`、`self-judge.test.ts`、`policy-shadow.test.ts`、`host-prompt.test.ts`（特性提示块进槽位合同的契约与篇幅守卫）、`web-ui-features.test.ts`（加载真实 `web/features` 资源验证位置/自判/审批提示 UI）、`sage.test.ts`（智者后端/协议/存档）、`web-ui-sage.test.ts`（智者标签 jsdom 全链路）及 `web-helpers.ts`。
+顶层测试（`test/*.test.ts`）覆盖核心行为与集成契约，部分用例会发现实际特性（含 `zhixu-ext.test.ts`：智序协议、无特性时的身份槽、`userPromptFile/orgPolicyFile`）；特性专项测试位于 `test/features/`：`location.test.ts`、`self-judge.test.ts`、`policy-shadow.test.ts`、`host-prompt.test.ts`（特性提示块进槽位合同的契约与篇幅守卫）、`web-ui-features.test.ts`（加载真实 `web/features` 资源验证位置/自判/审批提示 UI）、`sage.test.ts`（智者后端/协议/存档）、`web-ui-sage.test.ts`（智者标签 jsdom 全链路）及 `web-helpers.ts`。
 
 | 测试文件 | 覆盖 |
 |---|---|
@@ -490,7 +510,7 @@
 | `tts.test.ts`（2026-12-31 D63） | 对话朗读 5 例：`cleanTextForSpeech` 去代码围栏/链接/标记符、`isSupportedTtsVoice` 白名单、`TtsService` 内容寻址缓存命中与并发去重/空文本与超长与未知音色 `bad_request`/合成异常与无效音频 `tts_failed`、config 校验 `ttsVoice`/`ttsAutoRead`、网关 WS `tts.status`/`tts.configure` 落盘与 `speech.synthesize`（默认音色/显式音色/非法入参 `bad_request`/`bad_config`） |
 | `mcp-servers.test.ts`（2026-12-29 D48；2026-12-30 D50 修订） | 通用 MCP 插槽 10 例：`normalizeMcpServers` 缺省归一、非数组/非对象拒绝、stdio 相对 `command` 相对 configDir 绝对化且输出剥 `type`、绝对 command 与 args 校验、env 对象→`{name,value}` 与数组形式、非法 env/重复键拒绝、http URL/headers 与协议限制、名称缺失/重复/不支持 transport；D50 锁定 ACP SDK 1.4.0 必填线缆形状——stdio 恒输出 `args:[]`/`env:[]`、http 恒输出 `headers:[]`（缺字段会被静默丢弃）；捕获型 `AcpProcess` 子类验证 `newSession`/`resumeSession` 的 `mcpServers` 原样透传与缺省 `[]` |
 | `capabilities.test.ts`（2026-12-30 D51；D52 扩；D53 修订） | 能力中心 5 例：7 个内置目录 id/顺序与 `zhixu/capabilities` 注册表漂移守卫、文案/工具完整性（D53 移除 examples 断言）；MCP 视图 stdio/http 目标映射、契约 `tools` 名（D53）与 env/headers 值零泄露；`probeMcpServer` 对 node `-e` 内联假 MCP server 握手+`tools/list` 成功（2 工具）、坏 command 归一 error 不抛；经真实 WS 验证 `capabilities.status`/`capabilities.probe` 与重复探测；`buildCapabilityBrief` 含 7 能力+智觉 5 工具并按已配置 MCP 名过滤（D52 智者注入） |
-| `map-consistency.test.ts`（`1.3.0-dev.16`，档 2） | MAP 集合一致性门禁（按章节校验）：相对链接目标存在；`src/*.ts` 核心模块与 `src/features/**`、桌面文件在 §8，`scripts/**` 在 §5，`web/features/*` 在 §9，`test/**/*.test.ts` 在 §14 登记；`ClientMessage` + 特性 `wsHandlers` 协议方法与 HTTP 路由在 §11、`CONFIG_KEYS` + 特性配置键在 §4 配置表（仅表格行）、npm scripts 在 §3/§5/§14 登记。只查集合与章节归属，不查行数/用例数/文案；若树中无 `src/features/`（v1.2.x 旧公开树裁剪形态）默认跳过集合校验，设 `ZHIXU_MAP_STRICT_PUBLIC=1` 可强制 |
+| `map-consistency.test.ts` | 检查相对链接、模块/测试/脚本/前端资源/协议/配置的章节归属，以及 §2 实际文件和特性数量、知识库启动时机、§12 与 vendor/安装指引的运行时标记、README 版本来源、补丁与登记清单的路径并集。不能据此推断所有文档描述正确。 |
 | `frontend-hygiene.test.ts`（2026-12-28） | 前端可维护性/防回潮门禁（4 例）：校验 `web/index.html` 不复制 `MODEL_ID_ALIASES` 或上游 provider 路由 id，别名经 `hello.modelAliases` 消费；无 `req.risk`/`innerHTML`；DSH 字面量仅允许旧 `dsh-shell.*` localStorage 迁移键；前端不硬编码当前版本；静态 `$('id')` 引用必须存在于 HTML 或白名单动态节点；`credential-status` 死分支、DeepSeek-only 设置 tooltip 与缺失的 `#continue-btn` 不得回潮；`set-version.mjs --check` 与 `resolveAppVersion()` 保证版本单源 |
 | `test/features/location.test.ts` | Key 优先级（credentials.env > env > .env，见 `amap.ts`）；geocode/regeo/search 解析（注入 fetch）；AMap 错误不含 Key；缺 Key 报 `amap_key_missing`；`location-store` 保存/校验/加载（含 `source`/`accuracy`）；`locationContext: true` 时 `host-prompt.json` 只写单个 `[位置上下文]` 易变槽（含来源/精度/修改入口），关闭时不写位置段（即使 `location.json` 存在）；`location/locationContext` 配置；网关 `location.*`/`map.*`/`/map/static`/外部链接白名单；位置 UI 用例在 `web-ui-features.test.ts` |
 | `install-integrity.test.ts` | 清单覆盖核心运行文件（含 `pricing.json`）并忽略 docs；未改动返回 `ok`；改 `pricing.json`/源码、删文件（含 `pricing.json`）、加文件分别进入 `modified/missing/extra` 且状态 `modified`；无清单 `unverified`；损坏/版本不符 `invalid` |
@@ -504,7 +524,7 @@
 | `ui-reload.test.ts`（2026-12-28） | `ui.reload` 向两个已认证客户端广播且 RPC 返回客户端数；`scripts/reload-ui.mjs` 从临时用户根读取端口/令牌并经真实网关完成认证、发送与结果回收 |
 | `update-preflight.test.ts`（2026-12-28） | `update.preflight` 空闲返回 `safeToRestart/runningCount=0`，SLOW 活动轮次返回运行会话；`scripts/update-preflight.mjs` 单次忙时退出 3，`--wait` 在取消轮次后返回空闲 |
 | `gateway-restart.test.ts`（2026-12-28） | `gateway.restart` 空闲时广播 `ui.reload`、返回退出码 42/旧 pid 并调用重启 seam；SLOW 活动轮次返回 `session_busy` 且不调度重启；`scripts/restart-gateway.mjs` 完成认证与请求回收。Rust 退出码策略由 `desktop/src-tauri/src/main.rs` 单测覆盖 |
-| `packaging-scripts.test.ts`（2026-12-26） | 打包脚本冒烟（临时夹具仓库）：`set-version.mjs` 同步 5 个版本文件（`package.json`、`package-lock.json` 两处、`Cargo.toml`、`Cargo.lock` 仅 `zhixu-ling`、`tauri.conf.json`），`--check` 一致通过、版本漂移返回非零、非法参数报用法；`release.mjs` `--dry-run` 不写文件不建标签且拒绝与 `--publish` 同用，脏工作树拒绝，正式运行前插 CHANGELOG 段落 + 更新 `updates.json` + 提交 `chore(release): v<版本>` + 创建附注标签；`assemble-stage.mjs` 用夹具 node 发行包/exe/运行时 tar 组装 stage、匹配与不匹配 SHA-256 两侧、非空目标无 `--force` 拒绝、禁入文件拦截、产物含 `install-manifest.json`；`assemble-stage.mjs` 用例仅 Windows 运行（依赖 `node.exe`） |
+| `packaging-scripts.test.ts`（2026-12-26） | 打包脚本冒烟（临时夹具仓库）：`set-version.mjs` 同步 5 个版本文件（`package.json`、`package-lock.json` 两处、`Cargo.toml`、`Cargo.lock` 仅 `zhixu-ling`、`tauri.conf.json`），`--check` 一致通过、版本漂移返回非零、非法参数报用法；`release.mjs` `--dry-run` 不写文件不建标签且拒绝与 `--publish` 同用，脏工作树拒绝，正式运行前插 CHANGELOG 段落 + 更新 `updates.json` + 提交 `chore(release): v<版本>` + 创建附注标签；`assemble-stage.mjs` 用夹具 node 发行包/exe/运行时 tar 组装 stage、运行时提交与制品名、setup 标记不一致时拒绝，匹配与不匹配 SHA-256 两侧、非空目标无 `--force` 拒绝、禁入文件拦截、产物含 `install-manifest.json`；`assemble-stage.mjs` 用例仅 Windows 运行（依赖 `node.exe`） |
 | `installer-scripts.test.ts` | NSIS 配套 PowerShell：升级前备份修改/新增/旧清单未记录文件、同 Stamp 冲突 `-1`、无改动不建备份；`post-install.ps1` 更新 `dsh.bin` 并备份配置、写安装标记、在 NSIS 注入根安装/卸载脚本后重建 `install-manifest.json`（含静态回归断言）；`remove-user-data.ps1` 拒绝无关目录/危险路径且只删除符合智灵数据根特征的目录；仅 Windows 运行 |
 | `backup-user-data.test.ts`（2026-12-24） | 真实运行 `scripts/backup-user-data.ps1`（spawn `powershell.exe`，解压用系统 `tar.exe` 避开 PS7→5.1 继承坏 `PSModulePath` 的 `Expand-Archive` 坑）：① 临时用户根全量打包（config/凭据/会话/恢复码）、排除 `webview2/`、`upstream-tmp/`、`*.log`、sidecar SHA256 与包内 manifest 字段；② `-BackupDir` 嵌套 `-UserRoot` 时拒绝且不留 zip；③ `-Keep 2` 轮转只留最新 N 份 zip 并清理其 sidecar；仅 Windows 运行 |
 | `knowledge.test.ts`（`1.3.0-dev.6` / dev.8） | ① `extractQueryFeatures`：2 字 CJK 进 LIKE、长段出 trigram+bigram、拉丁短词；② 临时库 3 会话验证中文混合检索（2 字「备份」LIKE 兜底 top1、长口语 query 命中导出会话、工具块可按 `backup-user-data.ps1` 搜索、「缓存」命中费用会话）；③ 增量：追加事件 + utimes 未来时间后只重建变化会话、删会话清理、force 不重复；④ 排序回归：关键词堆砌长块不得压过精准短对话；⑤ **接地闸门** `extractGroundingTerms`/`assessGrounding`（纯问候功能字 n-gram 剔除、密集主题放行、跨边界缺词 low_relevance）+ WS 功能问句 `knowledge.ask` 经会 throw 的注入 fetch 证明不调云、返回 `grounded:false/reason`；⑥ `answerKnowledge` 注入 fake fetch 校验 `/chat/completions` 请求形状/模型/Bearer 与 HTTP 401 报错；⑦ WS `knowledge.status/reindex/search/ask` 全链路（临时 credentials.env 假 Key + 注入 `knowledgeFetch`，断言 wire hit 不含全文与 `bad_query`）。**dev.8 追加 12 例**：⑧ `parseMarkdownNote`（BOM/frontmatter 剥离、Obsidian `![[a|b]]`/`[[u\|v]]` 归一、标题回落）；⑨ vault 扫描索引（点目录/点文件/非 md/软链跳过、`vault:` 稳定 ID、标题与相对路径）；⑩ 笔记增量更新 + 删除级联（sources/chunks/chunk_embeddings）；⑪ `resolveDocumentPath` 六类错误码（bad_path/path_outside_vault/unsupported_type/not_found/not_a_file/vault_unavailable）；⑫ fake embedding 回填幂等 + 零关键词重合的 RRF 语义召回 + embed 持续失败置 degraded 不抛 + 换模型作废旧向量；⑬ WS 笔记 hit 的 `path` 字段与 `knowledge.openDocument` 边界（opener 注入、越界/类型/不存在/打开器失败）；⑭ WS 注入 fake provider，后台回填后 `knowledge.search` 走 hybrid 命中；⑮ `semanticFusionPolicy` 查询自适应融合策略纯函数（短词/弱头部/精确 token 等权，自信长口语 query ×2 权重 + 头部×0.85 cutoff）；⑯ 真机回归：脚本向量 + 6 个通用 bigram 噪声会话，断言自信的语义 #1 笔记在 hybrid 结果保持第一（等权 RRF 旧实现在此红）；⑰ Obsidian opener：`buildObsidianOpenUri` 绝对路径编码（中文/空格/正斜杠）与 `obsidianAvailableForVault` 的 `.obsidian` 标记门控（协议注册表探测在无 Obsidian 的 CI 上只断言布尔类型）；⑱ `hasStrongSemanticGrounding` 纯函数：cosine≥0.35 含边界、dev.24 统一为前 6 卡窗口（第 7 卡不计）、NaN/空数组、自定义阈值；⑲ WS `knowledge.ask` 语义挽救端到端：脚本 provider 下零词面交集口语问（用例内前置断言接地词与笔记无交集）经强语义命中放行、云恰调一次且上下文含笔记原文、sources 含 vault 文档；同用例断言纯问候仍 `no_content_terms` 且零云调用；⑳ 2026-12-29 新增运行中新增会话/笔记自动发现回归：基线 force 建索引后再写会话与 vault 笔记，不调 reindex，断言 `knowledge.status` 计数增长且 `knowledge.search` 直接命中新会话/笔记，另覆盖 status 之后新增会话由 search 自身刷新发现；旧 vault WS 用例的首次 status 契约由 `documents=0` 更新为 `1`（本文件共 21 例） |
