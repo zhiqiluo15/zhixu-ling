@@ -4,9 +4,11 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
 import {
+  buildUpstreamEnv,
   defaultUserRoot,
   loadConfig,
   migrateLegacyUserData,
+  parseWindowsSystemProxy,
   prepareDshHome,
   resolveUserConfigPath,
   ROOT,
@@ -364,6 +366,86 @@ test('loadConfig validates update-check settings and defaults to an unconfigured
       assert.throws(() => loadConfig({}, file, []), /invalid config updates/, name)
     }
   } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('parseWindowsSystemProxy maps an enabled WinINET proxy into upstream env', () => {
+  const output = [
+    '',
+    'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings',
+    '    ProxyEnable    REG_DWORD    0x1',
+    '    ProxyServer    REG_SZ    127.0.0.1:7897',
+    '    ProxyOverride    REG_SZ    localhost;127.*;<local>;*.internal.example;corp.example',
+    '',
+  ].join('\r\n')
+  assert.deepEqual(parseWindowsSystemProxy(output), {
+    http_proxy: 'http://127.0.0.1:7897',
+    https_proxy: 'http://127.0.0.1:7897',
+    no_proxy: 'localhost,*.internal.example,corp.example',
+  })
+
+  // 分协议写法：http= / https= 各自取 host:port；socks 不可用被忽略。
+  const perScheme = [
+    '    ProxyEnable    REG_DWORD    1',
+    '    ProxyServer    REG_SZ    http=10.0.0.1:8080;https=10.0.0.2:8443;socks=10.0.0.3:1080',
+  ].join('\n')
+  assert.deepEqual(parseWindowsSystemProxy(perScheme), {
+    http_proxy: 'http://10.0.0.1:8080',
+    https_proxy: 'http://10.0.0.2:8443',
+  })
+})
+
+test('parseWindowsSystemProxy ignores disabled, missing and unsupported proxies', () => {
+  assert.equal(parseWindowsSystemProxy('    ProxyEnable    REG_DWORD    0x0\n    ProxyServer    REG_SZ    127.0.0.1:7897'), undefined)
+  assert.equal(parseWindowsSystemProxy('    ProxyEnable    REG_DWORD    0x1'), undefined)
+  assert.equal(parseWindowsSystemProxy('    ProxyEnable    REG_DWORD    0x1\n    ProxyServer    REG_SZ    socks=127.0.0.1:1080'), undefined)
+  assert.equal(parseWindowsSystemProxy('    ProxyEnable    REG_DWORD    0x1\n    ProxyServer    REG_SZ    not a url'), undefined)
+})
+
+test('buildUpstreamEnv injects the Windows system proxy only when no explicit proxy env exists', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'zhixu-proxy-env-'))
+  const saved = new Map<string, string | undefined>()
+  for (const key of Object.keys(process.env)) {
+    if (/^(https?_proxy|all_proxy|no_proxy)$/i.test(key)) {
+      saved.set(key, process.env[key])
+      delete process.env[key]
+    }
+  }
+  try {
+    const config = loadConfig(
+      { dataDir: join(dir, 'data'), dotenvPath: join(dir, 'legacy.env'), credentialsPath: join(dir, 'credentials.env'), dsh: { bin: 'fake' } },
+      join(dir, 'absent-config.json'),
+      [],
+    )
+    const systemProxy = () => ({ http_proxy: 'http://127.0.0.1:7897', https_proxy: 'http://127.0.0.1:7897', no_proxy: 'localhost' })
+    const injected = buildUpstreamEnv(config, { systemProxy })
+    assert.equal(injected.http_proxy, 'http://127.0.0.1:7897')
+    assert.equal(injected.https_proxy, 'http://127.0.0.1:7897')
+    assert.equal(injected.no_proxy, 'localhost')
+
+    let detected = 0
+    const explicitUpstream = buildUpstreamEnv(
+      { ...config, upstreamEnv: { HTTP_PROXY: 'http://127.0.0.1:9999' } },
+      { systemProxy: () => { detected++; return systemProxy() } },
+    )
+    assert.equal(detected, 0, 'explicit proxy env wins without probing the system')
+    assert.equal(explicitUpstream.HTTP_PROXY, 'http://127.0.0.1:9999')
+    assert.equal(explicitUpstream.https_proxy, undefined)
+
+    process.env.HTTPS_PROXY = 'http://127.0.0.1:8888'
+    const fromProcess = buildUpstreamEnv(config, { systemProxy })
+    assert.equal(fromProcess.HTTPS_PROXY, 'http://127.0.0.1:8888')
+    assert.equal(fromProcess.http_proxy, undefined)
+
+    const disabled = buildUpstreamEnv(config, { systemProxy: null })
+    assert.equal(disabled.http_proxy, undefined)
+    assert.equal(disabled.https_proxy, undefined)
+  } finally {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
     rmSync(dir, { recursive: true, force: true })
   }
 })

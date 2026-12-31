@@ -1,6 +1,6 @@
 # 智序之灵 内部实现地图（MAP）
 
-> **现状入口 · 2027-01-01 定向核验**：§2 看实际装配，§6 看会话与恢复，§12 看运行时，§14 看验证范围。源码版本以 [package.json](../package.json) 为准，发布通道以 [updates.json](../updates.json) 为准。本机 Node 24.24.0 测试 341/341（范围见 §14），历史批次的测试数字不代表当前覆盖率。
+> **现状入口 · 2027-01-01 定向核验**：§2 看实际装配，§6 看会话与恢复，§12 看运行时，§14 看验证范围。源码版本以 [package.json](../package.json) 为准，发布通道以 [updates.json](../updates.json) 为准。本机 Node 24.24.0 测试 344/344（范围见 §14），历史批次的测试数字不代表当前覆盖率。
 > 代码与测试是行为的最终事实；本文负责导航、解释不变量与指出改动联动点。
 > 相关文档：[DECISIONS.md](DECISIONS.md)（为什么这么做；每条首行标状态，已退役决策全文在 [DECISIONS-ARCHIVE.md](DECISIONS-ARCHIVE.md)）、[OPERATIONS.md](OPERATIONS.md)（运行/升级/备份/排错）、[已知限制.md](已知限制.md)、[../CHANGELOG.md](../CHANGELOG.md)、[../fixtures/README.md](../fixtures/README.md)。
 <details>
@@ -164,7 +164,7 @@
 其他配置行为：
 
 - **隔离 DSH_HOME**：`prepareDshHome(dshHome, dshBin?)` 要求 `profiles/acp` 是**智序 profile**（`package.json` 的 `dsh.profile.bundles` 含 `@zhixu/harness-acp`）：没有或残留 DSH profile 时删除并用 `config.json` 指向的智序入口 `--profile acp --dump-config`（设 `DSH_HOME`）重新生成；**绝不复制 `~/.dsh/profiles/acp` 模板**（那可能是 DSH 的）；无可用 profile 且无智序入口、或入口生成的不是智序 profile 时抛出清晰错误。若存在 `~/.dsh/cordis.patch.yml` 仍复制。避免上游改写用户全局配置。
-- **上游环境**：`buildUpstreamEnv` 合并 `legacy .env < process.env < credentials.env`（应用内保存的 Key 优先于系统环境变量），强制 `DSH_PERMISSION_MODE = permissionMode`，写入 `DSH_HOME`，并把 `TEMP/TMP/TMPDIR` 指到 `<dataDir>/upstream-tmp`（低完整性/沙箱可写）。
+- **上游环境**：`buildUpstreamEnv` 合并 `legacy .env < process.env < credentials.env`（应用内保存的 Key 优先于系统环境变量），强制 `DSH_PERMISSION_MODE = permissionMode`，写入 `DSH_HOME`，并把 `TEMP/TMP/TMPDIR` 指到 `<dataDir>/upstream-tmp`（低完整性/沙箱可写）。若合并后没有任何显式代理变量（`http_proxy`/`https_proxy`/`all_proxy`），`readWindowsSystemProxy` 读当前用户 WinINET 设置（`reg query HKCU\...\Internet Settings`，与浏览器一致）经 `parseWindowsSystemProxy` 转为 `http_proxy`/`https_proxy`/`no_proxy` 注入上游（`dsh-http-proxy` 只认环境变量）；SOCKS/PAC/非法地址忽略，显式代理变量优先，测试可注入或 `systemProxy:null` 关闭。
 - **写回**：`savePermissionMode()` 与通用 `patchConfigFile(configPath, patch)` 修改 `config.json`（保留其它字段；自判开关保存由 self-judge 特性调用 `patchConfigFile`）；API Key 写入/移除 `credentials.env`（`saveApiKey` / `clearApiKey`）；`rawLog` 不通过 UI 修改。
 
 ## 5. 运行时目录与持久化
@@ -482,7 +482,7 @@
 
 ## 14. 测试地图
 
-命令：`npm run typecheck`、`npm test`。历史 D63 基线 334 条；新增 6 项地图/补丁检查和 1 项组装拒绝用例；2027-01-01 在 Windows、Node 24.24.0 下实测 341/341，零跳过，类型检查通过。此结果不代表真实云模型、发行包或 VM 验收。详见 [变更记录](../CHANGELOG.md)。`npm run test:web` 只跑前端，`npm run smoke` 只跑网关，`npm run smoke:paths` 需要真实上游、另行计费。`npm run setup` 安装依赖并校验/展开运行时，`npm run setup:check` 检查前置条件。`npm run desktop` / `npm run desktop:build` 开发或构建桌面壳，`npm start` 运行网关，`npm run package` 组装安装器。其余入口以 `package.json` 和 CI 为准。
+命令：`npm run typecheck`、`npm test`。历史 D63 基线 334 条；新增 6 项地图/补丁检查和 1 项组装拒绝用例；2027-01-01 在 Windows、Node 24.24.0 下实测 344/344（含 3 例上游系统代理注入），零跳过，类型检查通过。此结果不代表真实云模型、发行包或 VM 验收。详见 [变更记录](../CHANGELOG.md)。`npm run test:web` 只跑前端，`npm run smoke` 只跑网关，`npm run smoke:paths` 需要真实上游、另行计费。`npm run setup` 安装依赖并校验/展开运行时，`npm run setup:check` 检查前置条件。`npm run desktop` / `npm run desktop:build` 开发或构建桌面壳，`npm start` 运行网关，`npm run package` 组装安装器。其余入口以 `package.json` 和 CI 为准。
 
 顶层测试（`test/*.test.ts`）覆盖核心行为与集成契约，部分用例会发现实际特性（含 `zhixu-ext.test.ts`：智序协议、无特性时的身份槽、`userPromptFile/orgPolicyFile`）；特性专项测试位于 `test/features/`：`location.test.ts`、`self-judge.test.ts`、`policy-shadow.test.ts`、`host-prompt.test.ts`（特性提示块进槽位合同的契约与篇幅守卫）、`web-ui-features.test.ts`（加载真实 `web/features` 资源验证位置/自判/审批提示 UI）、`sage.test.ts`（智者后端/协议/存档）、`web-ui-sage.test.ts`（智者标签 jsdom 全链路）及 `web-helpers.ts`。
 
@@ -502,7 +502,7 @@
 | `usage.test.ts` | 从 `pricing.json` 读价格与峰谷时段、旧模型别名、`effectiveFrom` 生效日期选择、`holidays`/`extraWorkdays`、`costOf` 计算、配置缺失/非法 JSON/非法字段校验；账本幂等去重、冷启动不撞键、重启后保留、当天回填不碰旧日期 |
 | `gateway.test.ts`（节选） | 非智序上游（`FAKE_ACP_NO_ZHIXU_EXT=1`）被拒绝且提示明确、不靠去掉用户 patch 规避；用量经 `_zhixu/session_event` 到达；`host-prompt.json` 落盘；权限审计（审批请求/allow/reject、`permission.set` 档位切换、上游 `permission_state` 与 `guard_blocked` 落 `data/audit/permissions.jsonl`，且不含 justification/工具入参） |
 | `data-acl.test.ts` | Windows：ACL 收紧后 `icacls /T` 无 Users/Authenticated Users、保留 SYSTEM/Administrators、后续新建文件继承受限 ACL |
-| `config.test.ts`（共享） | `prepareDshHome`：保留智序 profile、不复制 `~/.dsh` 模板、DSH 残留 profile 用智序入口重建、入口生成的不是智序 profile 时报错；清理旧版身份块且不创建 AGENTS.md；`removeLegacyOverlays` 只删 DSH 时期 overlay；内置身份篇幅守卫（dev.26 起身份卡 ≤160 字）；`existingUserPatch` 只接受普通文件；`loadConfig` 路径解析与 `userPromptFile/orgPolicyFile`；`identity` 默认 true / false / 非法值；config.json 非法 JSON/根非对象/字段类型与范围校验、未知键容忍（特性专属配置校验在各自 `test/features/`） |
+| `config.test.ts`（共享） | `prepareDshHome`：保留智序 profile、不复制 `~/.dsh` 模板、DSH 残留 profile 用智序入口重建、入口生成的不是智序 profile 时报错；清理旧版身份块且不创建 AGENTS.md；`removeLegacyOverlays` 只删 DSH 时期 overlay；内置身份篇幅守卫（dev.26 起身份卡 ≤160 字）；`existingUserPatch` 只接受普通文件；`loadConfig` 路径解析与 `userPromptFile/orgPolicyFile`；`identity` 默认 true / false / 非法值；config.json 非法 JSON/根非对象/字段类型与范围校验、未知键容忍（特性专属配置校验在各自 `test/features/`）；上游环境系统代理注入（WinINET 解析启用/分协议/禁用/SOCKS/非法、显式代理变量优先且不探测系统、`systemProxy:null` 关闭） |
 | `test/features/self-judge.test.ts` | 自判开关：默认提示词包含内部判定/不向用户展示/检索同类案例/拆开部分越界；`data/self-judge.md` 覆盖、空文件回退、8000 字截断；`host-prompt.json` 仅在开关开启时含 `host.persona.self-judge`（关闭不含 `[内部判定`）；`selfJudge` 配置默认 false/true/非法值；网关 `judge.get/judge.set` 默认关闭/非法入参/运行中 `session_busy`/写回 config/自定义文件覆盖（dev.24 起去掉设置页 UI，设置页切换断言移到 `web-ui-features.test.ts` 的「无该开关」用例） |
 | `model-options.test.ts` | 旧别名 + 目录两项（DSH 默认形态）折叠成两项并重写 `currentValue`；已规范列表保持不变；别名选项缺失时仍重写当前值；扁平列表/真正不同的模型不被误删；五家厂商分组名、默认模型与按 Key 过滤（含腾讯 `hy4-flash`/`hy4`）；D45–D47 白名单：全量 20 模型+未知组经 `filterConfigOptionsByProviders` 裁剪为五家共 11 项（MiniMax 3、Kimi 2 含 `k3.2-flash` 默认、K2 全隐藏，未知 provider 保留、`currentValue` 不被改写），`filterVisibleModels` 零命中 fail-open 与扁平形态，每家默认模型必在 `VISIBLE_PROVIDER_MODELS`；D47 `replacementModelValue` 同厂商迁移（K2→k3.2-flash、MiniMax M3→M3.1-Flash、无 Key/未知 provider 跨厂商回退，共 11 例） |
 | `prompt-images.test.ts` | 提示图片校验：缺省/空数组原样通过、四种合法媒体类型、非法媒体类型拒绝、非规范 base64 拒绝、数量与体积上限 |

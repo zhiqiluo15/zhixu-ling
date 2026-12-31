@@ -638,8 +638,94 @@ export function loadCredentialLayers(config: Pick<GatewayConfig, 'dotenvPath' | 
   }
 }
 
+/** 上游进程可读的代理环境（智序上游只认这些环境变量，不读 Windows 系统代理设置）。 */
+export interface SystemProxyEnv {
+  http_proxy: string
+  https_proxy: string
+  no_proxy?: string
+}
+
+const PROXY_ENV_NAMES = ['http_proxy', 'https_proxy', 'all_proxy'] as const
+
+function hasProxyEnv(env: Record<string, string>): boolean {
+  const names = new Set(Object.keys(env).map(key => key.toLowerCase()))
+  return PROXY_ENV_NAMES.some(name => names.has(name))
+}
+
+/**
+ * 把 `reg query ...\Internet Settings` 的输出解析为上游代理环境。
+ * 未启用、缺少 ProxyServer、或只有 SOCKS 等无法用 http(s) 代理表达时返回 undefined。
+ * 只接受 http(s):// 代理地址（与上游 dsh-http-proxy 的能力一致）。
+ */
+export function parseWindowsSystemProxy(regQueryOutput: string): SystemProxyEnv | undefined {
+  const values = new Map<string, string>()
+  for (const line of regQueryOutput.split(/\r?\n/)) {
+    const match = /^\s+(.+?)\s{2,}(REG_\w+)(?:\s{2,}(.*))?\s*$/.exec(line)
+    if (!match) continue
+    values.set(match[1].trim(), (match[3] ?? '').trim())
+  }
+  if (!/^(0x)?1$/i.test(values.get('ProxyEnable') ?? '')) return undefined
+  const raw = values.get('ProxyServer') ?? ''
+  if (!raw) return undefined
+  const byScheme = new Map<string, string>()
+  if (raw.includes('=')) {
+    for (const part of raw.split(';')) {
+      const eq = part.indexOf('=')
+      if (eq > 0) byScheme.set(part.slice(0, eq).trim().toLowerCase(), part.slice(eq + 1).trim())
+    }
+  } else {
+    byScheme.set('http', raw)
+  }
+  const normalize = (value: string | undefined): string | undefined => {
+    const trimmed = value?.trim()
+    if (!trimmed) return undefined
+    const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`
+    try {
+      const url = new URL(withScheme)
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined
+      return url.href.replace(/\/$/, '')
+    } catch {
+      return undefined
+    }
+  }
+  const httpProxy = normalize(byScheme.get('http'))
+  const httpsProxy = normalize(byScheme.get('https')) ?? httpProxy
+  if (!httpProxy && !httpsProxy) return undefined
+  const env: SystemProxyEnv = {
+    http_proxy: httpProxy ?? httpsProxy ?? '',
+    https_proxy: httpsProxy ?? httpProxy ?? '',
+  }
+  // Windows 绕过列表用分号分隔：`<local>` 与 IP 段通配（如 `192.168.*`）上游匹配器不支持，丢弃；
+  // `*.domain` 前缀通配上游支持，原样保留；loopback 由上游自动绕过。
+  const bypass = (values.get('ProxyOverride') ?? '')
+    .split(/[;,]/)
+    .map(entry => entry.trim())
+    .filter(entry => entry && entry !== '<local>' && (entry.startsWith('*.') || !entry.includes('*')))
+  if (bypass.length > 0) env.no_proxy = bypass.join(',')
+  return env
+}
+
+/** 读取 Windows 当前用户系统代理（WinINET，浏览器跟随的那份）；非 Windows 或未启用返回 undefined。 */
+export function readWindowsSystemProxy(
+  run: typeof spawnSync = spawnSync,
+): SystemProxyEnv | undefined {
+  if (process.platform !== 'win32') return undefined
+  const result = run(
+    'reg.exe',
+    ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'],
+    { encoding: 'utf8', windowsHide: true, timeout: 3000 },
+  )
+  if (result.status !== 0 || typeof result.stdout !== 'string') return undefined
+  return parseWindowsSystemProxy(result.stdout)
+}
+
+export interface UpstreamEnvOptions {
+  /** 系统代理探测；测试可注入固定结果，null 关闭探测。默认读 Windows 系统代理。 */
+  systemProxy?: (() => SystemProxyEnv | undefined) | null
+}
+
 /** Merge env files under the inherited environment for the child process only (app-saved credentials win). */
-export function buildUpstreamEnv(config: GatewayConfig): Record<string, string> {
+export function buildUpstreamEnv(config: GatewayConfig, options: UpstreamEnvOptions = {}): Record<string, string> {
   const env: Record<string, string> = {}
   const { legacy, credentials } = loadCredentialLayers(config)
   for (const [key, value] of Object.entries(legacy)) env[key] = value
@@ -650,6 +736,17 @@ export function buildUpstreamEnv(config: GatewayConfig): Record<string, string> 
   for (const [key, value] of Object.entries(credentials)) env[key] = value
   env.DSH_PERMISSION_MODE = config.permissionMode
   if (config.upstreamEnv) Object.assign(env, config.upstreamEnv)
+  // 上游（智序/dsh-http-proxy）只读代理环境变量，不读 Windows 系统代理；浏览器能用代理但 web_fetch 直连超时的缺口在此补齐。
+  if (!hasProxyEnv(env)) {
+    const detect = options.systemProxy === undefined ? readWindowsSystemProxy : options.systemProxy
+    const systemProxy = detect ? detect() : undefined
+    if (systemProxy) {
+      env.http_proxy = systemProxy.http_proxy
+      env.https_proxy = systemProxy.https_proxy
+      const hasNoProxy = Object.keys(env).some(key => key.toLowerCase() === 'no_proxy')
+      if (systemProxy.no_proxy && !hasNoProxy) env.no_proxy = systemProxy.no_proxy
+    }
+  }
   if (config.dshHome) env.DSH_HOME = config.dshHome
   // The desktop shell runs at low integrity: point upstream temp areas at a writable data-dir path
   // instead of the user's TEMP (%TEMP%), otherwise pwsh sandbox locks and mkdtemp fail with EPERM/ACL 5.

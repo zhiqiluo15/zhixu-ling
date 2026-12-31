@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### 2027-01-01 · 联网抓取继承 Windows 系统代理
+
+- **修复**：联网能力（`web_fetch` 等上游出站请求）在开启 Windows 系统代理的机器上仍直连而超时（真机证据：会话 `491d818c` 抓 Wikipedia 报 `UND_ERR_CONNECT_TIMEOUT`，而系统代理开启、同一地址经代理 200）。根因：智序上游 `dsh-http-proxy` 只读 `http_proxy/https_proxy/no_proxy/all_proxy` 环境变量，不读 WinINET 系统代理。`src/config.ts` 的 `buildUpstreamEnv` 在没有任何显式代理环境变量（legacy `.env`/`process.env`/`credentials.env`/`upstreamEnv`）时读取当前用户 WinINET 设置，转为 `http_proxy/https_proxy/no_proxy` 注入上游进程；`parseWindowsSystemProxy` 支持单地址与 `http=/https=` 分协议写法，忽略 SOCKS/PAC/非法值，绕过列表丢弃 `<local>` 与 IP 段通配（loopback 由上游自动绕过）。显式设置的代理变量始终优先，未改动网关自身与其它配置。
+- **验证**：新增 `test/config.test.ts` 3 例（解析启用/分协议/禁用/SOCKS/非法；`buildUpstreamEnv` 注入、显式 `HTTP_PROXY`/`HTTPS_PROXY` 优先且不探测系统、`systemProxy:null` 关闭），`npm run typecheck` 0 错、全量 **344/344**（Windows、Node 24.24.0）。
+
 ### 2027-01-01 · 设计记录校准
 
 - 纠正 MAP §2、§6、§12 和 DECISIONS D10、D35、混合架构的实现边界与历史口径。区分启动初始化、可选行为、进程隔离和后续目标，标注短历史错误遗漏及沉淀证据限制。

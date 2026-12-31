@@ -686,3 +686,12 @@
 - **代价与边界**：Edge TTS 依赖网络与微软朗读接口（非官方稳定 API，需联网且音色/可用性受微软控制，失败只 toast 不重试队列）；不做语速/音量/音高 UI、逐词高亮、思考过程朗读、本地或云端其他音色；长回复按 420 字串行多段播放，段间有短暂停顿；自动朗读只读最后一条助手回复（含「（代码略）」占位），默认关；缓存目录不设容量上限（每次 ~数十 KB，可手动删）。`sync-installed.ps1` 现在会同步生产依赖 node_modules（仍不碰 runtime/node_modules 与 devDependencies）。
 - **验证**：`npm run typecheck` 0；全量 **334/334**（新增 `test/tts.test.ts` 5 例、`web-ui.test.ts` 对话朗读 1 例覆盖朗读/停止/设置落盘/下一轮自动朗读）；真机 Edge 合成 spike 1.3s/25.6KB MP3；安装版网关实测 `speech.synthesize` 云健 1.36s/35.6KB/5.93s MP3、缓存命中 1ms、云希 1.24s/36.0KB/6.0s，`tts.status` 默认 `{autoRead:false,voice:'zh-CN-YunjianNeural'}`；样片 `T:\zhijue-studio\d63-tts\{yunjian,yunxi}.mp3` 留作云健/云希 A/B 听感；构建/同步脚本改动由 `packaging-scripts.test.ts`/`sync-installed.test.ts` 覆盖；§4/§5/§8/§9/§11/§14 已同步。
 - **同批修复（D63 同步时真机暴露）**：`gateway.close()` 原先逐个 `ws.close()` 并等待 `wss.close()`/`server.close()` 回调，WebView2 页面 keep-alive HTTP 连接与未完成的 WebSocket 关闭握手会让进程卡在退出码 42 之前，Rust 看护等不到退出码从而重启失败。改为关闭时直接 `ws.terminate()`，并在 `server.close()` 后调用 `server.closeAllConnections?.()`；真机 `sync-installed.ps1 -GatewayOnly -WaitForIdle` 复测网关 pid 25452→24604、桌面壳 pid 38072 不变、页面自动重连。
+
+### 联网抓取继承 Windows 系统代理：上游进程补齐 `http(s)_proxy`（2027-01-01，用户反馈）
+
+> **状态：生效**（2027-01-01）
+
+- **背景与取证**：用户反馈「联网功能好像有问题了」。会话 `491d818c` 的事件显示 `web_fetch https://en.wikipedia.org/wiki/IntelliJ_IDEA` 失败 `UND_ERR_CONNECT_TIMEOUT`（直连 10s 超时）；同机 WinINET `ProxyEnable=1`（浏览器可用），PowerShell 走系统代理 200，用安装版 undici + 代理实测该地址 200（275KB），关闭代理直连 8s 超时。根因：智序上游 `dsh-http-proxy` 只认 `http_proxy/https_proxy/no_proxy/all_proxy` 环境变量，明确不读 Windows 系统代理；`buildUpstreamEnv` 也未注入这些变量，导致 `web_fetch` 与浏览器网络行为不一致。
+- **决定**：`src/config.ts` 新增 `parseWindowsSystemProxy()`（解析 `reg query` 输出，支持单地址与 `http=/https=` 分协议，只接受 `http(s)://`，忽略 SOCKS/PAC/非法值，绕过列表丢弃 `<local>` 与 IP 段通配、保留 `*.domain`）与 `readWindowsSystemProxy()`；`buildUpstreamEnv` 在合并 legacy/`process.env`/`credentials.env`/`upstreamEnv` 后仍无显式代理变量时注入系统代理（显式 `no_proxy` 不被覆盖）。显式代理变量优先且不探测系统；`UpstreamEnvOptions.systemProxy` 供测试注入，`null` 关闭。
+- **代价与边界**：仅补上游进程（LLM、web_fetch、HTTP MCP 同走进程级 dispatcher，与用户系统代理语义一致）；PAC-only、SOCKS、自定义 CA 仍不支持（上游约束），失败保持原直连行为；不读/不输出代理地址明文明文到日志或文档；不改变网关自身与配置键。
+- **验证**：`npm run typecheck` 0；全量 **344/344**（`test/config.test.ts` 新增 3 例）；本机 `readWindowsSystemProxy()` 实测返回 `http_proxy/https_proxy/no_proxy`；真机复测见 CHANGELOG 同条目。
