@@ -190,13 +190,26 @@ if (existsSync(runtimeBin)) {
   fail(`${runtimeBin} 已存在：stage 必须是扁平无链接目录，否则 NSIS 会跟随 junction 造成重复/环。`)
 }
 
-const runtimeVersion = (() => {
-  try {
-    return JSON.parse(readFileSync(join(out, 'zhixu', 'runtime.json'), 'utf8')).version ?? 'unknown'
-  } catch {
-    return 'unknown'
-  }
-})()
+// ---- 门禁：内置 runtime 必须与制品文件名、仓库源码基线一致（防发版内嵌过期 runtime）----
+let runtimeMeta = null
+try {
+  runtimeMeta = JSON.parse(readFileSync(join(out, 'zhixu', 'runtime.json'), 'utf8'))
+} catch {}
+if (!runtimeMeta || !runtimeMeta.commit) {
+  fail('zhixu/runtime.json 缺少 commit：无法确认内置智序运行时来源；请用 zhixu-harness 当前 HEAD 重建 vendor 制品。')
+}
+const tarCommit = (runtimeTar.match(/zhixu-runtime-([0-9a-f]{7,40})\.tar\.gz$/) ?? [])[1] ?? ''
+if (!tarCommit) fail(`运行时制品文件名必须为 zhixu-runtime-<智序提交>.tar.gz：${runtimeTar}`)
+if (runtimeMeta.commit !== tarCommit) {
+  fail(`内置智序运行时提交 ${runtimeMeta.commit} 与制品文件名 ${tarCommit} 不一致。`)
+}
+const setupCommit = (readFileSync(join(root, 'scripts', 'setup.mjs'), 'utf8').match(/const RUNTIME_COMMIT = '([0-9a-f]+)'/) ?? [])[1] ?? ''
+if (!setupCommit) fail('scripts/setup.mjs 缺少 RUNTIME_COMMIT 常量。')
+if (setupCommit !== runtimeMeta.commit) {
+  fail(`scripts/setup.mjs 的 RUNTIME_COMMIT=${setupCommit} 与内置运行时 ${runtimeMeta.commit} 不一致（clone 安装会失败）。`)
+}
+
+const runtimeVersion = runtimeMeta.version ?? 'unknown'
 
 // ---- 生成 install-manifest.json ----
 const manifest = spawnSync(process.execPath, [join(root, 'scripts', 'install-manifest.mjs'), 'build', out], {
@@ -218,6 +231,6 @@ const size = (() => {
   return total
 })()
 
-console.log(`[stage] bundled zhixu runtime ${runtimeVersion}`)
+console.log(`[stage] bundled zhixu runtime ${runtimeVersion} @ ${runtimeMeta.commit}`)
 console.log(`[stage] ok: ${out}（${(size / 1024 / 1024 / 1024).toFixed(2)} GB）`)
 console.log('[stage] 下一步：node scripts/build-installer.mjs --stage "<该目录>" --out "<setup.exe>"')

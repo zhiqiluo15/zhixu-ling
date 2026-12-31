@@ -256,10 +256,10 @@ function createStageFixture(root: string): { tarPath: string; nodeDist: string; 
 
   const pack = join(assets, 'pack')
   mkdirSync(join(pack, 'zhixu'), { recursive: true })
-  writeFileSync(join(pack, 'zhixu', 'runtime.json'), '{"name":"@zhixu/runtime","version":"9.9.9"}\n')
+  writeFileSync(join(pack, 'zhixu', 'runtime.json'), '{"name":"@zhixu/runtime","version":"9.9.9","commit":"abcdef12"}\n')
   writeFileSync(join(pack, 'zhixu', 'junctions.json'), '[{"path":"node_modules/@zhixu/harness"}]\n')
   writeFileSync(join(pack, 'zhixu', 'ensure-links.mjs'), '// ensure links\n')
-  const tarPath = join(assets, 'zhixu-runtime-test.tar.gz')
+  const tarPath = join(assets, 'zhixu-runtime-abcdef12.tar.gz')
   const tar = spawnSync('tar', ['-czf', tarPath, 'zhixu'], { cwd: pack, encoding: 'utf8', timeout: 60_000 })
   assert.equal(tar.status, 0, `tar failed: ${tar.stderr}`)
   return { tarPath, nodeDist, exe }
@@ -292,7 +292,7 @@ test('assemble-stage.mjs assembles a verified stage from fixtures and requires -
     }
 
     writeFileSync(join(out, 'stale.txt'), 'stale\n')
-    writeFileSync(join(fixture.tarPath.replace(/\.tar\.gz$/, '.sha256.txt')), `${sha256Hex(fixture.tarPath)}  zhixu-runtime-test.tar.gz\n`)
+    writeFileSync(join(fixture.tarPath.replace(/\.tar\.gz$/, '.sha256.txt')), `${sha256Hex(fixture.tarPath)}  zhixu-runtime-abcdef12.tar.gz\n`)
     const refused = runTool(root, 'assemble-stage.mjs', stageArgs(out, fixture))
     assert.equal(refused.status, 2)
     assert.match(refused.stderr, /目标目录非空/)
@@ -313,7 +313,7 @@ test('assemble-stage.mjs rejects runtime sha mismatch and forbidden stage files'
   try {
     const fixture = createStageFixture(root)
 
-    writeFileSync(join(fixture.tarPath.replace(/\.tar\.gz$/, '.sha256.txt')), `${'0'.repeat(64)}  zhixu-runtime-test.tar.gz\n`)
+    writeFileSync(join(fixture.tarPath.replace(/\.tar\.gz$/, '.sha256.txt')), `${'0'.repeat(64)}  zhixu-runtime-abcdef12.tar.gz\n`)
     const out1 = join(root, 'stage-1')
     const mismatch = runTool(root, 'assemble-stage.mjs', stageArgs(out1, fixture))
     assert.equal(mismatch.status, 2)
@@ -323,11 +323,11 @@ test('assemble-stage.mjs rejects runtime sha mismatch and forbidden stage files'
     // A tar that drops a forbidden root file next to zhixu/ must be rejected after extraction.
     const badPack = join(root, '_assets', 'bad-pack')
     mkdirSync(join(badPack, 'zhixu'), { recursive: true })
-    writeFileSync(join(badPack, 'zhixu', 'runtime.json'), '{"version":"9.9.9"}\n')
+    writeFileSync(join(badPack, 'zhixu', 'runtime.json'), '{"version":"9.9.9","commit":"abcdef00"}\n')
     writeFileSync(join(badPack, 'zhixu', 'junctions.json'), '[{"path":"node_modules/@zhixu/harness"}]\n')
     writeFileSync(join(badPack, 'zhixu', 'ensure-links.mjs'), '// ensure links\n')
     writeFileSync(join(badPack, 'config.json'), '{}\n')
-    const badTar = join(root, '_assets', 'zhixu-runtime-bad.tar.gz')
+    const badTar = join(root, '_assets', 'zhixu-runtime-abcdef00.tar.gz')
     const tar = spawnSync('tar', ['-czf', badTar, 'zhixu', 'config.json'], { cwd: badPack, encoding: 'utf8', timeout: 60_000 })
     assert.equal(tar.status, 0, `tar failed: ${tar.stderr}`)
 

@@ -290,7 +290,7 @@ Register-ScheduledTask -TaskName 'ZhixuLing-UserBackup-Weekly' -Action $a -Trigg
   3. NSIS 打包：`node scripts/build-installer.mjs --stage <发布目录> --out <setup.exe>`。
   4. 隔离目录验收：安装标记版本、`/health` 的 `installIntegrity=ok`、桌面冒烟（`ZHIXU_LING_DESKTOP_SMOKE=1`）、默认卸载保留数据。
   5. 推送 `main`（含同步更新的仓库根 `updates.json`）、打 `vX.Y.Z` 标签、建 **Latest** Release 并上传 4 个资产：`zhixu-ling-v<版本>-setup.exe`、同名 `.sha256.txt`（`HASH  文件名`，大写 hex、两空格）、`zhixu-ling-v<版本>-RELEASE-NOTES.md`、`updates.json`（资产名必须正好 `updates.json`，供人工下载与第三方镜像）。
-- **红线**：不带 `data/`、`.env`、真实密钥与会话日志；不带模型权重、地图服务 Key 与厂商 Key；`vendor/` 里的 runtime 压缩包必须与 `zhixu/` 源码对应并附带 sha256。
+- **红线**：不带 `data/`、`.env`、真实密钥与会话日志；不带模型权重、地图服务 Key 与厂商 Key；`vendor/` 里的 runtime 压缩包必须与 `zhixu/` 源码对应并附带 sha256；`assemble-stage.mjs` 校验 `zhixu/runtime.json` 的 `commit` 与制品文件名 `zhixu-runtime-<commit>.tar.gz`、`scripts/setup.mjs` 的 `RUNTIME_COMMIT` 三者一致（不一致拒绝组装）；发版前必须从 `zhixu-harness` 当前 HEAD 重建 runtime 并替换 vendor 制品。
 - **更新源**：应用读仓库默认分支的 `updates.json`（`https://raw.githubusercontent.com/zhiqiluo15/zhixu-ling/main/updates.json`）。`src/update-check.ts` 用 `redirect: 'error'` 不跟随重定向，因此**不能**指向 `releases/latest/download/updates.json`（GitHub 会 302）。定版时必须同步更新仓库根 `updates.json` 的 `version` 与 `releasePage`，否则已安装用户检查不到新版本。
 - 推送远端、改仓库可见性、建 Release 都属对外操作，须先确认。
 
