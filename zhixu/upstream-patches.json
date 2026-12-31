@@ -148,6 +148,69 @@
       "nodeTests": [],
       "backport": "智序工具行为补丁，长期携带；上游改 job_output 等待切片逻辑时人工合并并跑 tool-jobs 测试。"
     },
+    "packages/llm/llm/src/types.ts": {
+      "category": "B-zhixu-semantics",
+      "summary": "TokenUsage 增加可选 cacheWrite5mTokens / cacheWrite1hTokens（缓存写入 TTL 子集）",
+      "reason": "Kimi K3 系列按 5m/1h 两档对缓存写入分别计价（5m=1×输入价、1h=2×输入价），Anthropic 风格 usage 也有该拆分；原 TokenUsage 只有合计 cacheWriteTokens，智灵无法按真实档位计费。字段可选，向后兼容旧会话与无拆分厂商。",
+      "vitestSpecs": [
+        "packages/llm/llm-pi-ai/tests/convert.spec.ts",
+        "packages/acp/acp/tests/zhixu-ext.spec.ts"
+      ],
+      "nodeTests": [],
+      "backport": "计费正确性长期携带；上游若为 TokenUsage 增加同类 TTL 拆分字段，改映射到上游命名并同步 zhixu-ext 转发。"
+    },
+    "packages/llm/llm-pi-ai/src/catalog.ts": {
+      "category": "B-zhixu-semantics",
+      "summary": "允许 openai-completions 路由/模型 compat 配置 supportsMidConvoSystemMessages 与 supportsMidConvoToolAdditions",
+      "reason": "pi-ai 1.9.0 内置目录未收录 2026-12-29 上线的 Kimi K3.2 Flash，而 YAML 薄覆盖此前被 COMPLETIONS_COMPAT_GATE 拒绝声明这两个字段；raw API 实测 Kimi K3.2 Flash/K3.1 Pro 均接受会话中 {role:'system',tools:[...]} 并返回 tool_calls，放开后可让能力包加载走追加式工具更新而不改写请求开头工具表。未配置的模型行为不变（仍按目录 false）。",
+      "vitestSpecs": [
+        "packages/llm/llm-pi-ai/tests/compat-upgrade.spec.ts",
+        "packages/llm/llm-pi-ai/tests/conversation-updates.spec.ts"
+      ],
+      "nodeTests": [],
+      "backport": "上游 pi-ai 目录收录 K3.2 Flash 且带相同 compat 后，优先删除 cordis.patch.yml 的显式开关并退役此 gateway 白名单；同时把 supportsMidConvoToolAdditions 从 PiAiCompatProfile 移除需同步 config.ts。"
+    },
+    "packages/llm/llm-pi-ai/src/config.ts": {
+      "category": "B-zhixu-semantics",
+      "summary": "compatProfile schema 增 supportsMidConvoToolAdditions 布尔开关",
+      "reason": "与 catalog.ts 补丁配套：schemastery 需声明该键否则配置会被剥离/校验失败；让 Kimi K3.2 Flash 等新模型可在 cordis.patch.yml 显式声明会话中追加工具能力。",
+      "vitestSpecs": [
+        "packages/llm/llm-pi-ai/tests/compat-upgrade.spec.ts"
+      ],
+      "nodeTests": [],
+      "backport": "随 catalog.ts 补丁同进同退；上游若提供同名配置字段则改映射并退役。"
+    },
+    "packages/llm/llm-pi-ai/src/stream.ts": {
+      "category": "B-zhixu-semantics",
+      "summary": "mapUsage 映射 cacheWrite1h/reasoning，并从 Kimi 响应头 Msh-Usage-Cache-Write-Tokens-5m/1h 拆分缓存写入",
+      "reason": "Kimi Chat Completions 只在响应头给出 5m/1h 写入拆分；pi-ai 只用响应体 usage，原映射把 1h 写入按合计丢弃。toStreamChunks 在 done/error 时把 lastResponse 交给 mapUsage，保留拆分与 reasoning tokens 供智灵账单与看板使用。",
+      "vitestSpecs": [
+        "packages/llm/llm-pi-ai/tests/convert.spec.ts"
+      ],
+      "nodeTests": [],
+      "backport": "Kimi/TokenHub 计费长期携带；pi-ai 上游若原生暴露 prompt_cache_options 写入拆分或响应头字段，优先改用上游字段并退役此映射；改动需同步 convert.spec.ts。"
+    },
+    "packages/llm/llm-deepseek/src/models.ts": {
+      "category": "B-zhixu-semantics",
+      "summary": "DeepSeek deepseek-v4-pro 默认目录项声明 toolUpdate: 'addition-only'",
+      "reason": "raw Messages API 探针实测 deepseek-v4-pro 与 deepseek-flash 一样接受 mid-conversation tool_addition（anthropic-beta: mid-conversation-tool-changes-2026-07-01）并返回 tool_use；此前缺声明会使能力包加载改写请求开头工具表导致整段前缀缓存失效。线上 /models 若显式声明 leading-only 仍按 listing 覆盖本默认。",
+      "vitestSpecs": [
+        "packages/llm/llm-deepseek/tests/listed-catalog.spec.ts",
+        "packages/llm/llm-deepseek/tests/serialize.spec.ts"
+      ],
+      "nodeTests": [],
+      "backport": "上游 DEFAULT_MODELS 为 deepseek-v4-pro 补同样声明后删除此补丁；改模型目录字段需同步 listed-catalog/serialize 测试期望。"
+    },
+    "packages/llm/llm-deepseek/src/translate.ts": {
+      "category": "B-zhixu-semantics",
+      "summary": "updateUsage 映射 output_tokens_details.thinking_tokens → TokenUsage.reasoningTokens（负数/非整数按 malformed 拒绝）",
+      "reason": "DeepSeek Messages 端点把推理 token 放在 usage.output_tokens_details.thinking_tokens，原 translate 只映射 input/output/cache 四字段，智灵账本里 DeepSeek 含推理 token 恒为 0，而输出成本占账单约 40%；字段已存在于上游 TokenUsage 类型（pi-ai 路由已映射），此处仅补齐 DeepSeek 路径，非法值与其余 usage 字段同策略 malformed。",
+      "vitestSpecs": [
+        "packages/llm/llm-deepseek/tests/stream.spec.ts"
+      ],
+      "nodeTests": [],
+      "backport": "计费正确性长期携带；上游 translate 原生映射 output_tokens_details 后删除此补丁并对齐期望；改动需同步 stream.spec.ts 两条用例。"
+    },
     "packages/llm/llm/src/message.ts": {
       "category": "B-zhixu-semantics",
       "summary": "ModelMessageSource / ToolMessageSource 增可选 trust / provenance 字段",
@@ -247,6 +310,9 @@
     "package.json": "根 package.json 仅新增 5 个智序脚本（test:zhixu / typecheck:zhixu / check:upstream-patches / check:zhixu 四个离线门禁脚本，以及只读联网探测 models:probe），版本号与依赖未改。",
     "packages/acp/acp/tests/zhixu-ext.spec.ts": "对应上游补丁行为的 Vitest 测试更新或新增（保留原有用例并覆盖新行为）。",
     "packages/compaction/compaction-basic/README.md": "对应上游包 README / 中文 README / i18n 元数据随行为同步，保持双语配对门禁通过。",
+    "packages/llm/llm-pi-ai/tests/convert.spec.ts": "对应上游补丁行为的 Vitest 测试更新或新增（保留原有用例并覆盖 cacheWrite TTL 拆分与 Kimi 响应头映射）。",
+    "packages/llm/llm-pi-ai/tests/compat-upgrade.spec.ts": "对应 catalog.ts/config.ts 补丁的兼容性测试更新：会话中 system/tool 追加开关在 openai-completions 可配置，Anthropic-only 内联工具变更仍拒绝。",
+    "packages/llm/llm-deepseek/tests/stream.spec.ts": "对应 translate.ts 补丁的 Vitest 测试新增：thinking_tokens 映射为 reasoningTokens 与非法值 MALFORMED_RESPONSE。",
     "packages/compaction/compaction-basic/README.zh.md": "对应上游包 README / 中文 README / i18n 元数据随行为同步，保持双语配对门禁通过。",
     "packages/core/agent-loop/tests/contract-regressions.spec.ts": "对应上游补丁行为的 Vitest 测试更新或新增（保留原有用例并覆盖新行为）。",
     "packages/core/agent-loop/tests/loop.spec.ts": "对应上游补丁行为的 Vitest 测试更新或新增（保留原有用例并覆盖新行为）。",

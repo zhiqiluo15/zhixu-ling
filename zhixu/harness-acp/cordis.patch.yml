@@ -75,6 +75,28 @@
             displayName: MiniMax
             apiKeyEnv: MINIMAX_API_KEY
             streamIdleTimeoutMs: 172800000
+            # 显式 models 列表会整体替换内置目录：旧 id 用稀疏条目继承 pi-ai 1.9.0 定义，
+            # 末尾补 2026-12-29 线上新增的 M4-Highspeed（M4 同能力、2~3 倍速、两倍价）。
+            # probe-models.mjs 对比线上 /models 守护漂移；新增线上型号在此补条目。
+            models:
+              - id: MiniMax-M2.7
+              - id: MiniMax-M2.7-highspeed
+              - id: MiniMax-M3
+              - id: MiniMax-M3.1-Flash
+              - id: MiniMax-M4
+              - id: MiniMax-M4-Highspeed
+                name: MiniMax-M4-Highspeed
+                contextWindow: 1000000
+                maxTokens: 262144
+                input: [text, image]
+                reasoningEfforts:
+                  low: low
+                  medium: medium
+                  high: high
+                  xhigh: xhigh
+                  max: max
+                compat:
+                  forceAdaptiveThinking: true
           zai-coding-cn:
             displayName: GLM
             apiKeyEnv: GLM_API_KEY
@@ -86,6 +108,39 @@
             displayName: Kimi
             apiKeyEnv: KIMI_API_KEY
             streamIdleTimeoutMs: 172800000
+            # 显式 models 列表整体替换内置目录：6 个旧 id 稀疏继承 pi-ai 1.9.0 定义，
+            # 末尾补 2026-12-29 线上新增的 k3.2-flash（1M 上下文、text/image/video、
+            # reasoning low/high/max；thinking type=only，不支持 off）。
+            models:
+              - id: kimi-k2.6
+              - id: kimi-k2.7-code
+              - id: kimi-k2.7-code-highspeed
+              - id: kimi-k3
+              - id: kimi-k3.1-pro
+              - id: kimi-k3.1-pro-highspeed
+              - id: kimi-k3.2-flash
+                name: Kimi K3.2 Flash
+                contextWindow: 1048576
+                # 官方 max_completion_tokens 默认 131072（1048576 是最大可设值）；
+                # 该显式值会成为压缩守卫的完成预留，与上下文等宽会触发 no message budget。
+                maxTokens: 131072
+                input: [text, image]
+                reasoningEfforts:
+                  low: low
+                  high: high
+                  max: max
+                compat:
+                  supportsStore: false
+                  supportsReasoningEffort: true
+                  maxTokensField: max_tokens
+                  supportsStrictMode: false
+                  thinkingFormat: openai
+                  requiresReasoningContentOnAssistantMessages: true
+                  # 2026-12-30 真机 raw API 探针：kimi-k3.2-flash 与 k3.1-pro 均接受会话中追加
+                  # {role:"system", tools:[...]} 消息并正确返回 tool_calls；开启后能力包加载走
+                  # 追加式工具更新（addition-only），不再改写请求开头工具表导致整段前缀缓存失效。
+                  supportsMidConvoSystemMessages: true
+                  supportsMidConvoToolAdditions: true
           # 腾讯云大模型服务平台 TokenHub（广州站，OpenAI Chat Completions 兼容）：聚合平台自营 Hy 模型；
           # hy4-flash / hy4 官方文档 1024k 上下文、64k 最大输出，实测均支持 image_url 图片输入与工具调用。
           # 深度思考：thinking {type: enabled|disabled} + reasoning_effort（官方支持 high / no_think，默认 high）；
@@ -284,7 +339,10 @@
     - id: spill-policy
       name: '@deepseek-ai/dsh-spill-policy'
       config:
-        maxInlineTokens: 12500
+        # 工具输出入库前稳定封顶（2026-12-30 成本优化）：超出部分由 spill-local 落盘并给出
+        # locator/retrievalHint，模型可回读；只影响新工具结果、不改写历史前缀，原 12500 太宽
+        # （实测 1.3k 次工具结果 p95≈17k 字符，多数从未触发封顶/落盘）。
+        maxInlineTokens: 6000
 
     - id: timeout-policy
       name: '@deepseek-ai/dsh-tool-call-timeout-policy'

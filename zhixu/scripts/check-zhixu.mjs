@@ -47,8 +47,8 @@ export function satisfiesNodeEngine(version) {
 function resolvePortableNode() {
   const candidates = [
     process.env.ZHIXU_NODE_BIN,
-    process.platform === 'win32' ? 'C:\\tools\\node-v24.22.3-win-x64\\node.exe' : undefined,
-    process.platform === 'win32' ? '<安装根>\\app\\runtime\\node\\node.exe' : undefined,
+    process.platform === 'win32' ? 'T:\\tools\\node-v24.22.3-win-x64\\node.exe' : undefined,
+    process.platform === 'win32' ? 'T:\\zhixu-ling\\app\\runtime\\node\\node.exe' : undefined,
   ].filter(p => typeof p === 'string' && p.length > 0 && existsSync(p))
   return candidates[0]
 }
@@ -66,7 +66,7 @@ function ensureSupportedNode() {
   }
   process.stderr.write(
     `[check:zhixu] 需要 Node ^24.22.3 || >=26.13.1，当前为 ${process.version}。\n` +
-    `请用 ${candidate ?? 'C:\\tools\\node-v24.22.3-win-x64\\node.exe'} 运行，或设置 ZHIXU_NODE_BIN 指向满足版本的 node.exe。\n`,
+    `请用 ${candidate ?? 'T:\\tools\\node-v24.22.3-win-x64\\node.exe'} 运行，或设置 ZHIXU_NODE_BIN 指向满足版本的 node.exe。\n`,
   )
   process.exit(2)
 }

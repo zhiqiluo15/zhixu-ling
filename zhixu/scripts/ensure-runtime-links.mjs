@@ -1,7 +1,7 @@
 // Recreate pnpm directory junctions recorded in junctions.json (Windows, no admin needed).
 // Uses one generated cmd batch with `mklink /J` because Node's fs.symlinkSync(..., 'junction')
 // can write a `\??\Global\...` substitute name on some Node builds, which Node then fails to
-// treat as a link. cmd's mklink always writes a plain `\??\C:\...` reparse target.
+// treat as a link. cmd's mklink always writes a plain `\??\T:\...` reparse target.
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'

@@ -56,6 +56,8 @@ describe('zhixu CLI (M1)', () => {
     assert.match(result.stdout, /moonshotai-cn:[\s\S]*?apiKeyEnv: KIMI_API_KEY/)
     assert.match(result.stdout, /tencent-tokenhub:[\s\S]*?apiKeyEnv: TENCENT_API_KEY/)
     assert.match(result.stdout, /tencent-tokenhub:[\s\S]*?baseURL: https:\/\/tokenhub\.tencentmaas\.com\/v1/)
+    assert.match(result.stdout, /id: kimi-k3\.2-flash[\s\S]*?supportsMidConvoSystemMessages: true[\s\S]*?supportsMidConvoToolAdditions: true/)
+    assert.match(result.stdout, /id: spill-policy[\s\S]*?maxInlineTokens: 6000/)
   })
 
   it('applies a --patch overlay over the zhixu profile (智灵兼容契约)', () => {

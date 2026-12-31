@@ -8,7 +8,7 @@
 |---|---|---|---|
 | 智灵本体（网关 / 前端 / 桌面壳 / 测试 / 脚本） | `src/`、`web/`、`desktop/`、`test/`、`scripts/` | 罗智奇 | MIT（[LICENSE](LICENSE)） |
 | 智序自有层（14 个目录，其中 10 个 npm 包） | `zhixu/` | 罗智奇 | MIT（[zhixu/LICENSE](zhixu/LICENSE)） |
-| 智序运行时（预构建部署树） | `vendor/zhixu-runtime-271487bb.tar.gz`，解压到 `.runtime/zhixu/` | 自有层 + 下列底座 | 见 §2、§4 |
+| 智序运行时（预构建部署树） | `vendor/zhixu-runtime-df10282d.tar.gz`，解压到 `.runtime/zhixu/` | 自有层 + 下列底座 | 见 §2、§4 |
 | DSH 底座 | 运行时内的 `@deepseek-ai/dsh-*` 与 `@deepseek-ai/cordis` | **DeepSeek** | MIT（Copyright (c) 2026 DeepSeek） |
 | 第三方依赖 | npm / Rust 依赖 | 各自作者 | 各自许可 |
 

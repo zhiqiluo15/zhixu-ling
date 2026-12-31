@@ -28,7 +28,7 @@ const rootIdx = args.indexOf('--root')
 const root = rootIdx >= 0 && args[rootIdx + 1] ? resolve(args[rootIdx + 1]) : REPO_ROOT
 
 // Vendored 智序 runtime: prebuilt from the `zhixu/` source in this repo (see docs/已知限制.md #15).
-const RUNTIME_COMMIT = '271487bb'
+const RUNTIME_COMMIT = 'df10282d'
 const VENDOR_TAR = join(root, 'vendor', `zhixu-runtime-${RUNTIME_COMMIT}.tar.gz`)
 const VENDOR_SHA = join(root, 'vendor', `zhixu-runtime-${RUNTIME_COMMIT}.sha256.txt`)
 const RUNTIME_PARENT = join(root, '.runtime')

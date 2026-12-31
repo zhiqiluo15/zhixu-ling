@@ -329,11 +329,32 @@ export interface PromptAssemblyValidation {
 }
 
 /**
+ * RACS 式易变标记检测：stable 分区禁止混入每次都会漂移的内容（时间戳/绝对日期/UUID/请求 ID/会话 ID），
+ * 否则会击穿前缀缓存。仅匹配明确格式（ISO 时间戳、UUID、常见 ID 命名），不误报普通示例文本。
+ * 返回命中的第一个易变标记类型；干净返回 null。
+ */
+const VOLATILE_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
+  ['iso-timestamp', /\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?\b/],
+  ['date-only', /\b(?:19|20)\d{2}[-年/]\d{1,2}[-月/]\d{1,2}/],
+  ['uuid', /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i],
+  ['request-id', /\b(?:request[_-]?id|req[_-]?id|trace[_-]?id|msg[_-]?id)[:=]\s*[A-Za-z0-9_-]{6,}\b/i],
+  ['session-id', /\b(?:session[_-]?id|conv[_-]?id|chat[_-]?id)[:=]\s*[A-Za-z0-9_-]{6,}\b/i],
+]
+
+export function detectVolatileMark(text: string): string | null {
+  for (const [label, pattern] of VOLATILE_PATTERNS) {
+    if (pattern.test(text)) return label
+  }
+  return null
+}
+
+/**
  * 全局装配校验：
  * - 每个非空 section/context 必须映射到唯一所有权键（未登记 fail-closed）；
  * - 同键跨 section/context 合计 token 不得超过该键预算；
  * - `sandbox:policy`/`approval:policy` 必须是运行时真值的规范形状，真实 Agent 装配时必须存在；
- * - 宿主 `zhixu:host-persona` 按宿主文档稳定槽位预算单独校验。
+ * - 宿主 `zhixu:host-persona` 按宿主文档稳定槽位预算单独校验；
+ * - RACS 防退化：cacheClass=stable 的 section 禁止混入易变标记（时间戳/UUID/请求·会话 ID），命中即抛错。
  */
 export function validatePromptAssembly(presentation: {
   sections?: readonly { name?: string; text?: string }[]
@@ -370,6 +391,18 @@ export function validatePromptAssembly(presentation: {
         `zhixu-prompt-contract: unregistered prompt section ${JSON.stringify(name)}; `
         + 'register it in PROMPT_OWNERSHIP and SECTION_KEY_MAP before adding it to the fixed prefix',
       )
+    }
+    // RACS 防退化：stable 分区混入易变标记会击穿前缀缓存。
+    const descriptor = PROMPT_OWNERSHIP[key]
+    if (descriptor?.cacheClass === 'stable') {
+      const volatile = detectVolatileMark(text)
+      if (volatile !== null) {
+        throw new Error(
+          `zhixu-prompt-contract: stable section ${JSON.stringify(name)} (key ${JSON.stringify(key)}) `
+          + `contains volatile mark ${JSON.stringify(volatile)}; move time/UUID/request/session ids `
+          + 'into a volatile slot or runtime context to preserve prefix-cache stability',
+        )
+      }
     }
     keyTokens[key] = (keyTokens[key] ?? 0) + estimateTokens(text)
   }

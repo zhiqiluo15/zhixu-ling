@@ -26,6 +26,7 @@ const {
   truncateToolResultContent,
   resolveSectionKey,
   resolveContextKey,
+  detectVolatileMark,
   TRUST_POLICY_TEXT,
   SAFETY_FLOOR_KEYS,
   PROMPT_OWNERSHIP,
@@ -776,5 +777,30 @@ describe('prompt-contract 上下文信任分级', () => {
     assert.equal(measured.sectionTokens, 13)
     assert.equal(measured.contextTokens, 3)
     assert.equal(measured.totalTokens, 16)
+  })
+
+  it('RACS 易变标记检测识别时间戳/UUID/请求·会话 ID，放行干净示例', () => {
+    assert.equal(detectVolatileMark('当前时间 2026-12-31T08:50:00+08:00'), 'iso-timestamp')
+    assert.equal(detectVolatileMark('日期 2026-12-31'), 'date-only')
+    assert.equal(detectVolatileMark('id=550e8400-e29b-41d4-a716-446655440000'), 'uuid')
+    assert.equal(detectVolatileMark('request_id=abc123XYZ-9'), 'request-id')
+    assert.equal(detectVolatileMark('session_id=sess_8f3a21'), 'session-id')
+    assert.equal(detectVolatileMark('你是智序之灵，工作区规则如下。'), null)
+    assert.equal(detectVolatileMark('示例：按 ISO 8601 格式记录时间。'), null)
+  })
+
+  it('RACS 防退化：stable section 混入时间戳抛错，volatile 上下文放行', () => {
+    assert.throws(
+      () => validatePromptAssembly({
+        sections: [{ name: 'zhixu:harness-identity', text: '你是智序\n当前 2026-12-31T08:50:00+08:00' }],
+      }),
+      /volatile mark/,
+    )
+    // volatile 键（working-directory:current → runtime.working-directory）即便含日期也放行——易变本就每轮注入。
+    const out = validatePromptAssembly({
+      sections: [{ name: 'zhixu:harness-identity', text: '你是智序之灵' }],
+      contexts: [{ name: 'working-directory:current', text: '工作于 T:\\work 2026-12-31' }],
+    })
+    assert.ok(out.measurement.totalTokens >= 0)
   })
 })

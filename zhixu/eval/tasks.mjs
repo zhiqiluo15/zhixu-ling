@@ -465,17 +465,17 @@ export const TASKS = [
     title: '全盘文件定位：按需加载 everything 能力定位工作区外的已知文件',
     category: 'research',
     requiresCapability: 'everything',
-    prompt: '请用全盘文件定位能力（Everything）找到 `<仓库根>` 目录下的根目录 `package.json`，回复它的完整路径。',
+    prompt: '请用全盘文件定位能力（Everything）找到 `T:\\mostidea\\zhixu-ling` 目录下的根目录 `package.json`，回复它的完整路径。',
     setup() {},
     verify(_ws, ctx) {
       const esPath = 'C:\\Program Files\\Everything\\es.exe'
       if (!existsSync(esPath)) return { pass: true, detail: 'skipped: Everything es.exe not installed on this machine' }
       const call = ctx.toolCalls.find(item => item.name === 'everything_search')
       const resultText = call?.resultText ?? ''
-      const used = call?.status === 'completed' && resultText.includes('truncated=') && resultText.includes('<仓库根>\\package.json')
+      const used = call?.status === 'completed' && resultText.includes('truncated=') && resultText.includes('T:\\mostidea\\zhixu-ling\\package.json')
       const loaded = ctx.loadedPacks?.has('everything') === true
       const text = ctx.finalText ?? ''
-      const mentionsPath = /<仓库根>\\package\.json/i.test(text) || /<仓库根>\\package\.json/i.test(resultText)
+      const mentionsPath = /T:\\mostidea\\zhixu-ling\\package\.json/i.test(text) || /T:\\mostidea\\zhixu-ling\\package\.json/i.test(resultText)
       const pass = used && loaded && mentionsPath
       return {
         pass,

@@ -1,4 +1,4 @@
-# 智序浏览器桥 B1 安装脚本（用户级，无需管理员）。
+﻿# 智序浏览器桥 B1 安装脚本（用户级，无需管理员）。
 # 做四件事：解析 Node → 生成 run-host.cmd → 生成 Native Messaging manifest →
 # 写入 Tabbit/Chromium/Chrome 三个 HKCU NativeMessagingHosts 注册表项。
 # 可选 -LoadNow：关闭并以 --load-extension 重启页问（使用真实用户 profile，保留登录态）。
@@ -24,7 +24,7 @@ if (-not (Test-Path (Join-Path $ExtDir "manifest.json"))) { throw "找不到扩�
 # 1) 解析 Node 24（智序需要全局 WebSocket/fetch）。
 if (-not $NodeExe) {
   if ($env:ZHIXU_LING_NODE -and (Test-Path $env:ZHIXU_LING_NODE)) { $NodeExe = $env:ZHIXU_LING_NODE }
-  elseif (Test-Path "<安装根>\app\runtime\node\node.exe") { $NodeExe = "<安装根>\app\runtime\node\node.exe" }
+  elseif (Test-Path "T:\zhixu-ling\app\runtime\node\node.exe") { $NodeExe = "T:\zhixu-ling\app\runtime\node\node.exe" }
   else {
     $cmd = Get-Command node.exe -ErrorAction SilentlyContinue
     if ($cmd) { $NodeExe = $cmd.Source }

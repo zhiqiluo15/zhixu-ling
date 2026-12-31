@@ -46,7 +46,7 @@ Requirements for every signed release:
 
 ### Current provenance gap to close before the first signed build
 
-The unsigned **v1.0.0** installer is built from this single public repository: application source, the Zhixu own-layer source under `zhixu/`, and a prebuilt runtime archive under `vendor/` are versioned together. The bundled `zhixu/runtime.json` records commit `271487bb`, which is the revision the `vendor/` archive was built from; the `zhixu/` tree in this repository corresponds to that revision, and any change to `zhixu/` requires rebuilding and replacing the `vendor/` archive in the same release.
+The unsigned **v1.0.0** installer is built from this single public repository: application source, the Zhixu own-layer source under `zhixu/`, and a prebuilt runtime archive under `vendor/` are versioned together. The bundled `zhixu/runtime.json` records commit `df10282d`, which is the revision the `vendor/` archive was built from; the `zhixu/` tree in this repository corresponds to that revision, and any change to `zhixu/` requires rebuilding and replacing the `vendor/` archive in the same release.
 
 That archive is still **not reproducible from this repository alone**. The Zhixu runtime build consumes the upstream `@deepseek-ai/*` workspace packages plus the patches listed in `zhixu/upstream-patches.json`, and the archive is committed as a binary asset rather than built in CI. Before the first SignPath production request, the release workflow must prove on a clean GitHub Windows runner that:
 
