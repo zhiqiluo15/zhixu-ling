@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### 2027-01-01 · 文件夹定位改为可见的资源管理器窗口
+
+- **修复**：`revealPathInExplorer`（「在文件夹中显示」/ `workspace.reveal` / `localFile.revealImage|Media` / 笔记打开兜底）拉起 `explorer.exe` 时传了 `windowsHide: true`，libuv 以 `SW_HIDE` 启动，Explorer 只创建不可见窗口，前端却按返回 `revealed: true` 提示「已在资源管理器中定位文件」，表现为「说定位了但文件管理没打开」。改为不传 `windowsHide`，并补 `test/external-open.test.ts` 2 例锁定参数与不隐藏约束；安装版残留的 54 个不可见 Explorer 窗口已清理。`openExportDir` 与 `exportSessionToDisk` 本就未传 `windowsHide`，不受影响。
+- **验证**：`npm run typecheck` 0 错、全量 **346/346**（Windows、Node 24.24.0）；真实 spawn 复现对照：带 `windowsHide` 新窗口 `IsWindowVisible=false`，去掉后 `true`。
+
 ### 2027-01-01 · 联网抓取继承 Windows 系统代理
 
 - **修复**：联网能力（`web_fetch` 等上游出站请求）在开启 Windows 系统代理的机器上仍直连而超时（真机证据：会话 `491d818c` 抓 Wikipedia 报 `UND_ERR_CONNECT_TIMEOUT`，而系统代理开启、同一地址经代理 200）。根因：智序上游 `dsh-http-proxy` 只读 `http_proxy/https_proxy/no_proxy/all_proxy` 环境变量，不读 WinINET 系统代理。`src/config.ts` 的 `buildUpstreamEnv` 在没有任何显式代理环境变量（legacy `.env`/`process.env`/`credentials.env`/`upstreamEnv`）时读取当前用户 WinINET 设置，转为 `http_proxy/https_proxy/no_proxy` 注入上游进程；`parseWindowsSystemProxy` 支持单地址与 `http=/https=` 分协议写法，忽略 SOCKS/PAC/非法值，绕过列表丢弃 `<local>` 与 IP 段通配（loopback 由上游自动绕过）。显式设置的代理变量始终优先，未改动网关自身与其它配置。

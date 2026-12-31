@@ -695,3 +695,12 @@
 - **决定**：`src/config.ts` 新增 `parseWindowsSystemProxy()`（解析 `reg query` 输出，支持单地址与 `http=/https=` 分协议，只接受 `http(s)://`，忽略 SOCKS/PAC/非法值，绕过列表丢弃 `<local>` 与 IP 段通配、保留 `*.domain`）与 `readWindowsSystemProxy()`；`buildUpstreamEnv` 在合并 legacy/`process.env`/`credentials.env`/`upstreamEnv` 后仍无显式代理变量时注入系统代理（显式 `no_proxy` 不被覆盖）。显式代理变量优先且不探测系统；`UpstreamEnvOptions.systemProxy` 供测试注入，`null` 关闭。
 - **代价与边界**：仅补上游进程（LLM、web_fetch、HTTP MCP 同走进程级 dispatcher，与用户系统代理语义一致）；PAC-only、SOCKS、自定义 CA 仍不支持（上游约束），失败保持原直连行为；不读/不输出代理地址明文明文到日志或文档；不改变网关自身与配置键。
 - **验证**：`npm run typecheck` 0；全量 **344/344**（`test/config.test.ts` 新增 3 例）；本机 `readWindowsSystemProxy()` 实测返回 `http_proxy/https_proxy/no_proxy`；真机复测见 CHANGELOG 同条目。
+
+### 资源管理器定位不可见修复：`revealPathInExplorer` 去掉 `windowsHide`（2027-01-01，用户反馈）
+
+> **状态：生效**（2027-01-01）
+
+- **背景与取证**：用户反馈「打不开文件，只是说定位到文件夹，但没有打开文件管理」。复现：当前实现 `spawn('explorer.exe', ['/select,"<path>"'], { detached, windowsHide: true, windowsVerbatimArguments: true })` 生成的 Explorer 窗口经 `IsWindowVisible` 为 `false`，去掉 `windowsHide` 后为 `true`；本机 Shell.Application 里有 54 个不可见的 Explorer 窗口残留（多为 T:/DSs 产物目录），说明每次点击都只建出隐藏窗口。根因是 libuv 的 `windowsHide` 以 `SW_HIDE` 启动 GUI 进程，Explorer 照此隐藏新窗口，而函数在 spawn 后即返回 `true`，前端 toast 误报成功。
+- **决定**：`src/external-open.ts` 的 `revealPathInExplorer` 不再传 `windowsHide`，并加可选 `run` 注入参数供测试；新增 `test/external-open.test.ts` 2 例（参数形态 + 不带 `windowsHide`；`ZHIXU_LING_NO_SHELL=1` 抑制不 spawn）。顺手关闭本机残留的不可见 Explorer 窗口。
+- **边界**：仍为 fire-and-forget（explorer.exe 成功也常返回非 0），不等待窗口出现；`openExportDir`/`exportSessionToDisk` 原本未传 `windowsHide`，不受影响；非 Windows 与 `ZHIXU_LING_NO_SHELL=1` 行为不变。
+- **验证**：`npm run typecheck` 0；全量 **346/346**；安装版同步后真机 WS/点击见 CHANGELOG 同条目。

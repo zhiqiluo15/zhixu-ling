@@ -116,14 +116,18 @@ export async function openVaultDocumentNative(absPath: string, vaultRoot: string
  * with code 1 even on success, so this is intentionally fire-and-forget.
  * Returns false when the shell launch is suppressed (tests/non-Windows).
  */
-export function revealPathInExplorer(absPath: string): boolean {
+export function revealPathInExplorer(
+  absPath: string,
+  run: typeof spawn = spawn,
+): boolean {
   if (process.env.ZHIXU_LING_NO_SHELL === '1' || process.platform !== 'win32') return false
   try {
     // /select,"<path>" must be a single verbatim argument with embedded quotes.
-    const child = spawn('explorer.exe', [`/select,"${absPath}"`], {
+    // Do not pass windowsHide: libuv would start Explorer with SW_HIDE and the new
+    // window stays invisible even though the toast reports success.
+    const child = run('explorer.exe', [`/select,"${absPath}"`], {
       detached: true,
       stdio: 'ignore',
-      windowsHide: true,
       windowsVerbatimArguments: true,
     })
     child.once('error', () => {

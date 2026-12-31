@@ -1,6 +1,6 @@
 # 智序之灵 内部实现地图（MAP）
 
-> **现状入口 · 2027-01-01 定向核验**：§2 看实际装配，§6 看会话与恢复，§12 看运行时，§14 看验证范围。源码版本以 [package.json](../package.json) 为准，发布通道以 [updates.json](../updates.json) 为准。本机 Node 24.24.0 测试 344/344（范围见 §14），历史批次的测试数字不代表当前覆盖率。
+> **现状入口 · 2027-01-01 定向核验**：§2 看实际装配，§6 看会话与恢复，§12 看运行时，§14 看验证范围。源码版本以 [package.json](../package.json) 为准，发布通道以 [updates.json](../updates.json) 为准。本机 Node 24.24.0 测试 346/346（范围见 §14），历史批次的测试数字不代表当前覆盖率。
 > 代码与测试是行为的最终事实；本文负责导航、解释不变量与指出改动联动点。
 > 相关文档：[DECISIONS.md](DECISIONS.md)（为什么这么做；每条首行标状态，已退役决策全文在 [DECISIONS-ARCHIVE.md](DECISIONS-ARCHIVE.md)）、[OPERATIONS.md](OPERATIONS.md)（运行/升级/备份/排错）、[已知限制.md](已知限制.md)、[../CHANGELOG.md](../CHANGELOG.md)、[../fixtures/README.md](../fixtures/README.md)。
 <details>
@@ -87,7 +87,7 @@
 
 | 范围 | src 顶层 TS | features 下 TS | 已发现特性 | src 全部 TS | 测试文件 |
 |---|---:|---:|---:|---:|---:|
-| 当前清点 | 40 | 12 | 4 | 52 | 44 |
+| 当前清点 | 40 | 12 | 4 | 52 | 45 |
 
 文件按路径计数，特性按 `loadFeatures()` 返回的入口计数，测试文件只计 `test/**/*.test.ts`。顶层文件既包含主流程，也包含业务服务，不统称为内核。
 
@@ -346,7 +346,7 @@
 | `main.ts` | 网关进程入口 | 解析 `--config`；`loadConfig` → `createGateway`；输出监听地址/钉住版本；信号与 stdin `shutdown` 优雅退出 |
 | `config.ts` | 配置、路径、DOTENV、隔离 DSH_HOME、权限模式写回 | `ROOT`、`defaultUserRoot`、`migrateLegacyUserData`、`resolveUserConfigPath`、`loadConfig(overrides, configPath, features)`（`features` 必传）、`savePermissionMode`、`rotateToken`、`resolveAppVersion`、`isZhixuProfile`、`prepareDshHome`（只接受/生成智序 profile；只清理旧版身份块，不写用户 AGENTS.md）、`buildUpstreamEnv`；不记录密钥 |
 | `install-integrity.ts` | 安装清单与本地修改检测 | `INSTALL_MANIFEST_FILE`（`install-manifest.json`）；`listRuntimeFiles(root)` 枚举 exe、根配置/安装脚本与 `src/**`、`web/**`、`scripts/**`（与 `backup-local-modifications.ps1` 同步）；`buildInstallManifest` / `writeInstallManifest`；`checkInstallIntegrity` 返回 `ok / modified / unverified / invalid` 与 `modified/missing/extra` 清单 |
-| `external-open.ts` | 外部链接白名单与本地文件打开 | `validateExternalUrl(raw, allowedExact?, features?)` 仅允许 https 的 `github.com` 主域、**本机配置的完整 `updates.releasePage` URL** 精确放行，以及特性扩展声明的 `externalHosts`（location 特性声明 `amap.com` 及其子域）；`openExternalNative()` 在 Windows 用 PowerShell `Start-Process` 调系统默认浏览器（`deps.openExternal` 可注入测试）；`openLocalPathNative(absPath)`（`1.3.0-dev.8`）用同一 `Start-Process` 关联打开本地文件，调用前路径必须已经过 `KnowledgeIndex.resolveDocumentPath` 限定在 vault 内（`deps.openDocument` 可注入）；`openVaultDocumentNative(absPath, vaultRoot)` / `buildObsidianOpenUri(absPath)` / `obsidianAvailableForVault(vaultRoot)`（dev.8 真机校准）构成三级打开链：vault 含 `.obsidian/` 标记且本机注册 `obsidian://` 协议（Windows 查 HKCR）时优先 `obsidian://open?path=<编码绝对路径>` 深链（直接在该隔离库窗口开笔记，不碰用户主库），否则系统关联，再失败用 `explorer.exe /select,<path>` 定位兜底（实测本机 `.md` 无系统关联，裸 `Start-Process` 会弹「打开方式」并挂起）；D56 导出 `revealPathInExplorer(absPath)` 供 `workspace.reveal` 定位任意工作区文件，`ZHIXU_LING_NO_SHELL=1`/非 Windows 返 `false` 不拉起进程 |
+| `external-open.ts` | 外部链接白名单与本地文件打开 | `validateExternalUrl(raw, allowedExact?, features?)` 仅允许 https 的 `github.com` 主域、**本机配置的完整 `updates.releasePage` URL** 精确放行，以及特性扩展声明的 `externalHosts`（location 特性声明 `amap.com` 及其子域）；`openExternalNative()` 在 Windows 用 PowerShell `Start-Process` 调系统默认浏览器（`deps.openExternal` 可注入测试）；`openLocalPathNative(absPath)`（`1.3.0-dev.8`）用同一 `Start-Process` 关联打开本地文件，调用前路径必须已经过 `KnowledgeIndex.resolveDocumentPath` 限定在 vault 内（`deps.openDocument` 可注入）；`openVaultDocumentNative(absPath, vaultRoot)` / `buildObsidianOpenUri(absPath)` / `obsidianAvailableForVault(vaultRoot)`（dev.8 真机校准）构成三级打开链：vault 含 `.obsidian/` 标记且本机注册 `obsidian://` 协议（Windows 查 HKCR）时优先 `obsidian://open?path=<编码绝对路径>` 深链（直接在该隔离库窗口开笔记，不碰用户主库），否则系统关联，再失败用 `explorer.exe /select,<path>` 定位兜底（实测本机 `.md` 无系统关联，裸 `Start-Process` 会弹「打开方式」并挂起）；D56 导出 `revealPathInExplorer(absPath, run?)` 供 `workspace.reveal` 定位任意工作区文件，`ZHIXU_LING_NO_SHELL=1`/非 Windows 返 `false` 不拉起进程；拉起 `explorer.exe /select,"<abs>"` 时**不得传 `windowsHide`**（会给 Explorer 传 SW_HIDE，窗口不可见且 toast 仍误报成功；`run` 可注入测试） |
 | `update-check.ts` | 只读版本检查 | `compareVersions()` 支持数字段与 prerelease 排序；`checkForUpdates()` 在未配置/关闭时零请求，否则请求 HTTPS `updates.url`（8s 超时、`redirect:'error'`），校验 `version`，截断 releaseNotes 至 4000 字；不下载安装包；`currentAppVersion()` 从程序根 `package.json` 读取 |
 | `amap.ts` | 高德 Web服务客户端 | `resolveAmapKey`（与 DeepSeek Key 同序：credentials.env > 进程 env `AMAP_WEB_KEY` > .env）；`amapGeocode` / `amapRegeo` / `amapSearch` / `amapStaticMap`；8s 超时、错误信息不含 Key；`deps.fetchImpl` 可注入测试 |
 | `location-store.ts` | 位置持久化 | `loadSavedLocation` / `saveSavedLocation` 读写 `data/location.json`（含 `source: system\|manual` 与 `accuracy`）；`isValidCoordinate` 校验经纬度范围，文本折叠空白并限长 |
@@ -482,7 +482,7 @@
 
 ## 14. 测试地图
 
-命令：`npm run typecheck`、`npm test`。历史 D63 基线 334 条；新增 6 项地图/补丁检查和 1 项组装拒绝用例；2027-01-01 在 Windows、Node 24.24.0 下实测 344/344（含 3 例上游系统代理注入），零跳过，类型检查通过。此结果不代表真实云模型、发行包或 VM 验收。详见 [变更记录](../CHANGELOG.md)。`npm run test:web` 只跑前端，`npm run smoke` 只跑网关，`npm run smoke:paths` 需要真实上游、另行计费。`npm run setup` 安装依赖并校验/展开运行时，`npm run setup:check` 检查前置条件。`npm run desktop` / `npm run desktop:build` 开发或构建桌面壳，`npm start` 运行网关，`npm run package` 组装安装器。其余入口以 `package.json` 和 CI 为准。
+命令：`npm run typecheck`、`npm test`。历史 D63 基线 334 条；新增 6 项地图/补丁检查和 1 项组装拒绝用例；2027-01-01 在 Windows、Node 24.24.0 下实测 346/346（含 3 例上游系统代理注入、2 例资源管理器定位），零跳过，类型检查通过。此结果不代表真实云模型、发行包或 VM 验收。详见 [变更记录](../CHANGELOG.md)。`npm run test:web` 只跑前端，`npm run smoke` 只跑网关，`npm run smoke:paths` 需要真实上游、另行计费。`npm run setup` 安装依赖并校验/展开运行时，`npm run setup:check` 检查前置条件。`npm run desktop` / `npm run desktop:build` 开发或构建桌面壳，`npm start` 运行网关，`npm run package` 组装安装器。其余入口以 `package.json` 和 CI 为准。
 
 顶层测试（`test/*.test.ts`）覆盖核心行为与集成契约，部分用例会发现实际特性（含 `zhixu-ext.test.ts`：智序协议、无特性时的身份槽、`userPromptFile/orgPolicyFile`）；特性专项测试位于 `test/features/`：`location.test.ts`、`self-judge.test.ts`、`policy-shadow.test.ts`、`host-prompt.test.ts`（特性提示块进槽位合同的契约与篇幅守卫）、`web-ui-features.test.ts`（加载真实 `web/features` 资源验证位置/自判/审批提示 UI）、`sage.test.ts`（智者后端/协议/存档）、`web-ui-sage.test.ts`（智者标签 jsdom 全链路）及 `web-helpers.ts`。
 
@@ -502,6 +502,7 @@
 | `usage.test.ts` | 从 `pricing.json` 读价格与峰谷时段、旧模型别名、`effectiveFrom` 生效日期选择、`holidays`/`extraWorkdays`、`costOf` 计算、配置缺失/非法 JSON/非法字段校验；账本幂等去重、冷启动不撞键、重启后保留、当天回填不碰旧日期 |
 | `gateway.test.ts`（节选） | 非智序上游（`FAKE_ACP_NO_ZHIXU_EXT=1`）被拒绝且提示明确、不靠去掉用户 patch 规避；用量经 `_zhixu/session_event` 到达；`host-prompt.json` 落盘；权限审计（审批请求/allow/reject、`permission.set` 档位切换、上游 `permission_state` 与 `guard_blocked` 落 `data/audit/permissions.jsonl`，且不含 justification/工具入参） |
 | `data-acl.test.ts` | Windows：ACL 收紧后 `icacls /T` 无 Users/Authenticated Users、保留 SYSTEM/Administrators、后续新建文件继承受限 ACL |
+| `external-open.test.ts`（2027-01-01） | 资源管理器定位 2 例：`revealPathInExplorer` 以 `explorer.exe /select,"<路径>"` 单参数、detached、verbatim 拉起且**不带 `windowsHide`**（否则 Explorer 窗口被 SW_HIDE 隐藏）；`ZHIXU_LING_NO_SHELL=1` 时抑制且不 spawn |
 | `config.test.ts`（共享） | `prepareDshHome`：保留智序 profile、不复制 `~/.dsh` 模板、DSH 残留 profile 用智序入口重建、入口生成的不是智序 profile 时报错；清理旧版身份块且不创建 AGENTS.md；`removeLegacyOverlays` 只删 DSH 时期 overlay；内置身份篇幅守卫（dev.26 起身份卡 ≤160 字）；`existingUserPatch` 只接受普通文件；`loadConfig` 路径解析与 `userPromptFile/orgPolicyFile`；`identity` 默认 true / false / 非法值；config.json 非法 JSON/根非对象/字段类型与范围校验、未知键容忍（特性专属配置校验在各自 `test/features/`）；上游环境系统代理注入（WinINET 解析启用/分协议/禁用/SOCKS/非法、显式代理变量优先且不探测系统、`systemProxy:null` 关闭） |
 | `test/features/self-judge.test.ts` | 自判开关：默认提示词包含内部判定/不向用户展示/检索同类案例/拆开部分越界；`data/self-judge.md` 覆盖、空文件回退、8000 字截断；`host-prompt.json` 仅在开关开启时含 `host.persona.self-judge`（关闭不含 `[内部判定`）；`selfJudge` 配置默认 false/true/非法值；网关 `judge.get/judge.set` 默认关闭/非法入参/运行中 `session_busy`/写回 config/自定义文件覆盖（dev.24 起去掉设置页 UI，设置页切换断言移到 `web-ui-features.test.ts` 的「无该开关」用例） |
 | `model-options.test.ts` | 旧别名 + 目录两项（DSH 默认形态）折叠成两项并重写 `currentValue`；已规范列表保持不变；别名选项缺失时仍重写当前值；扁平列表/真正不同的模型不被误删；五家厂商分组名、默认模型与按 Key 过滤（含腾讯 `hy4-flash`/`hy4`）；D45–D47 白名单：全量 20 模型+未知组经 `filterConfigOptionsByProviders` 裁剪为五家共 11 项（MiniMax 3、Kimi 2 含 `k3.2-flash` 默认、K2 全隐藏，未知 provider 保留、`currentValue` 不被改写），`filterVisibleModels` 零命中 fail-open 与扁平形态，每家默认模型必在 `VISIBLE_PROVIDER_MODELS`；D47 `replacementModelValue` 同厂商迁移（K2→k3.2-flash、MiniMax M3→M3.1-Flash、无 Key/未知 provider 跨厂商回退，共 11 例） |
