@@ -175,6 +175,14 @@ test('public version labels must agree with package or release manifest when sta
   }
 })
 
+test('docs that state the latest release agree with updates.json', () => {
+  const version = JSON.parse(readFileSync(join(ROOT, 'updates.json'), 'utf8')).version
+  for (const file of ['docs/OPERATIONS.md', 'docs/MAP.md', 'README.md', 'NOTICE.md']) {
+    const doc = readFileSync(join(ROOT, file), 'utf8')
+    for (const ref of doc.matchAll(/最新 Release 为 `v([\d.]+)`/g)) assert.equal(ref[1], version, file)
+  }
+})
+
 test('MAP knowledge startup contract is observable before the first knowledge request', async () => {
   const env = await startGateway({
     knowledgeAutoDistill: false,

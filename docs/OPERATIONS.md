@@ -303,8 +303,8 @@ Register-ScheduledTask -TaskName 'ZhixuLing-UserBackup-Weekly' -Action $a -Trigg
 
 | 通道 | 版本线 | 定位 | 分发形态 |
 |---|---|---|---|
-| 自用（安装版） | `v1.2.0` 已定版发布（2026-12-31，tag `v1.2.0` → `26f907a`，CI 52855720872）；日常增量继续用 `-WebOnly` / `-GatewayOnly` 同步 | 自己先日常用（dogfooding），挡住大部分问题 | NSIS 安装器、本机安装脚本；完整包含 Node 与智序运行时；未签名 |
-| 对外正式 | 最新 Release 为 `v1.2.0`（2026-12-31 发布；上一公开基线 `v1.1.0`） | 从通过验收的同一提交/标签构建发布 | GitHub Release 四资产：NSIS 安装器、SHA-256、RELEASE-NOTES、`updates.json`；第三方许可文本随依赖目录保留并汇总于 `docs/第三方许可汇总.md`；待代码签名 |
+| 自用（安装版） | `v1.2.1` 已发布（2026-12-31，tag `v1.2.1` → `a5debc0`；上一版 `v1.2.0` → `26f907a`，CI 52855720872）；日常增量继续用 `-WebOnly` / `-GatewayOnly` 同步 | 自己先日常用（dogfooding），挡住大部分问题 | NSIS 安装器、本机安装脚本；完整包含 Node 与智序运行时；未签名 |
+| 对外正式 | 最新 Release 为 `v1.2.1`（2026-12-31 发布；此前 `v1.2.0`、`v1.1.0`，公开基线 `v1.0.0`） | 从通过验收的同一提交/标签构建发布 | GitHub Release 四资产：NSIS 安装器、SHA-256、RELEASE-NOTES、`updates.json`；第三方许可文本随依赖目录保留并汇总于 `docs/第三方许可汇总.md`；待代码签名 |
 
 - **单仓全量公开（§6.0）**：自用与对外是同一份源码、同一棵树，不做“自用分支 / 公开分支”两套代码，也没有内测专属裁剪流程；差异只在打包与签名层。自用想加的功能直接进 `main`，不要留在自用包里形成私有补丁。
 - **开发期不每次打包**：日常改代码只需 `typecheck` / `test` 并用仓库验证；想让本机安装版跟上时按 §1.2 选择 `sync-installed.ps1 -WebOnly`（仅前端热刷新）、`-GatewayOnly -WaitForIdle`（网关/脚本/文档原地重启）或含 Rust 变更的完整 `-Restart`。本机必须显式传 `-InstallDir T:\zhixu-ling\app -UserRoot T:\zhixu-ling\user`；脚本不动 `runtime`/`node_modules`、不生成安装包，同步后重建 `install-manifest.json`（`pricing.json` 若被本地改过会先单独备份）。完整 NSIS 打包只在里程碑/定版时做（§6.2）。
