@@ -2,6 +2,20 @@
 
 版本号遵循语义化版本（主版本.次版本.修订号）。开发期的 `1.3.0-dev.*` 迭代全部合并为 `1.0.0` 首个公开基线；实现细节以 `docs/MAP.md`（实现地图）与 `docs/DECISIONS.md`（决策台账）为准。
 
+## v1.2.1（2026-12-31）
+
+> 2026-12-31 补丁版：内置智序运行时更新为 0.1.0 @ `df10282d`（与 `zhixu-harness` 当前 HEAD 一致；补齐 v1.2.0 发布包内 12-26 旧制品缺失的 8 个提交：计费缓存 TTL 分档与 reasoning、Kimi/v4-pro 会话中追加工具、thinking_tokens 映射、RACS 前缀稳定性门禁、kimi-k3.2-flash/MiniMax-M4-Highspeed 模型薄覆盖、10k 提示预算守卫、D50 prompt 登记）。新增 `assemble-stage.mjs` 发布门禁：`zhixu/runtime.json` 的 commit 必须与 `vendor/zhixu-runtime-<commit>.tar.gz` 文件名及 `scripts/setup.mjs` 的 `RUNTIME_COMMIT` 一致。按 2026-12-31 规则，非主版本不再实测，本版只构建与同步。
+
+### 修复
+- **zhixu**：同步智序自有层到 df10282d 并更新 vendor 运行时制品（补 12-30/31 计费/成本/RACS 改动）
+- **release**：组装门禁校验内置智序 runtime 的 commit 与制品/源码基线一致
+
+### 文档
+- **release**：标记 v1.2.0 已发布
+
+### 杂项
+- **version**：1.2.1
+
 ## [1.2.0] - 2026-12-31
 
 > 2026-12-31 定版。本版是 v1.1.0 后的语音闭环里程碑（D62 本地语音输入 ASR + D63 对话朗读），并汇总计量与缓存诊断增强、网关重启卡死修复与生产依赖打包清单；语音识别模型权重需另行下载，不随包分发。
